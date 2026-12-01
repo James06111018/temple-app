@@ -60,7 +60,8 @@ public class SQLiteLightMemberRepository implements LightMemberRepository {
                 "deleted_at TEXT," +
                 "version INTEGER NOT NULL DEFAULT 1," +
                 "device_id TEXT," +
-                "sync_status TEXT NOT NULL DEFAULT 'clean'" +
+                "sync_status TEXT NOT NULL DEFAULT 'clean'," +
+                "created_at TEXT" +
                 ")";
 
         try (Connection connection = databaseManager.getConnection();
@@ -74,6 +75,7 @@ public class SQLiteLightMemberRepository implements LightMemberRepository {
             addColumnIfMissing(connection, "version", "INTEGER NOT NULL DEFAULT 1");
             addColumnIfMissing(connection, "device_id", "TEXT");
             addColumnIfMissing(connection, "sync_status", "TEXT NOT NULL DEFAULT 'clean'");
+            addColumnIfMissing(connection, "created_at", "TEXT");
             statement.execute("CREATE INDEX IF NOT EXISTS idx_light_members_is_deleted ON light_members(is_deleted)");
             statement.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_light_members_uuid_unique ON light_members(uuid)");
             statement.execute("""

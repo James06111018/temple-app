@@ -35,10 +35,11 @@ public final class SyncServiceFactory {
         SQLiteSyncStateRepository syncStateRepository = new SQLiteSyncStateRepository(databaseManager);
 
         authRepository.createTables();
+        // Parent table must exist before any table that declares a member foreign key.
         lightMemberRepository.createTable();
+        donationRepository.createTable();
         lightNumberRepository.createTable();
         householdLightRepository.createTable();
-        donationRepository.createTable();
         dictionaryRepository.createTable();
         systemSettingsRepository.createTable();
         donationSupplementRepository.createTable();

@@ -24,6 +24,7 @@ public class LightMember {
     private Integer kou;
     private String isMail;
     private String gender;
+    private String createdAt;
     private String uuid;
     private String updatedAt;
     private String deletedAt;
@@ -257,6 +258,10 @@ public class LightMember {
     public void setGender(String gender) {
         this.gender = gender;
     }
+
+    public String getCreatedAt() { return createdAt; }
+
+    public void setCreatedAt(String createdAt) { this.createdAt = createdAt; }
 
     public String getUuid() {
         return uuid;

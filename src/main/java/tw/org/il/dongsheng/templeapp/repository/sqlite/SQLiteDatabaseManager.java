@@ -29,6 +29,35 @@ public class SQLiteDatabaseManager {
         return instance;
     }
 
+    public static synchronized Path prepareFreshDatabaseIfNeeded(boolean forceReset) throws SQLException {
+        Path databasePath = getDatabasePath();
+        if (!forceReset || !Files.exists(databasePath)) {
+            return databasePath;
+        }
+        SQLiteDatabaseManager current = instance;
+        SQLiteDatabaseManager manager = current != null && current.databasePath.equals(databasePath)
+                ? current : new SQLiteDatabaseManager(databasePath.toString());
+        manager.createBackup();
+        if (current != null) {
+            try (Connection ignored = current.getConnection()) {
+                // Ensure all outstanding SQLite handles are closed before replacing the database file.
+            }
+            instance = null;
+        }
+        try {
+            Files.deleteIfExists(databasePath.resolveSibling(databasePath.getFileName() + "-wal"));
+            Files.deleteIfExists(databasePath.resolveSibling(databasePath.getFileName() + "-shm"));
+            Files.deleteIfExists(databasePath);
+            return databasePath;
+        } catch (java.io.IOException ex) {
+            throw new SQLException("移除舊本機資料庫失敗", ex);
+        }
+    }
+
+    public static Path getDatabaseDirectory() {
+        return getAppDataDir().toAbsolutePath();
+    }
+
     public Connection getConnection() throws SQLException {
         try {
             Class.forName("org.sqlite.JDBC");

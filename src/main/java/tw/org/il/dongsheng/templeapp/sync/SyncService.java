@@ -102,20 +102,174 @@ public class SyncService {
     public SyncResult downloadAllFromCloud(Consumer<String> progressListener, BooleanSupplier cancellationRequested) {
         this.progressListener = progressListener == null ? message -> { } : progressListener;
         this.cancellationRequested = cancellationRequested == null ? () -> false : cancellationRequested;
+        String stage = "開始";
         try {
             report("開始從雲端下載完整資料");
-            SyncResult pullResult = pull(true);
-            if (!pullResult.isSuccess()) {
-                return pullResult;
+            if (remoteSyncGateway == null) return new SyncResult(false, "尚未設定雲端同步連線。");
+            stage = "從雲端讀取五張業務資料表";
+            RemoteSnapshot snapshot = remoteSyncGateway.fetchChanges(null);
+            if (snapshot == null || snapshot.getMembers() == null || snapshot.getDonations() == null
+                    || snapshot.getLightNumbers() == null || snapshot.getHouseholdLightRecords() == null
+                    || snapshot.getDonationSupplements() == null) {
+                return new SyncResult(false, "雲端未提供完整資料快照；本機資料未變更。");
             }
+            report("以雲端完整快照替換本機資料...");
+            stage = "清除並寫入五張業務資料表";
+            replaceBusinessSnapshot(snapshot);
+            if (remoteSyncGateway instanceof PostgresRemoteSyncGateway postgresGateway) {
+                stage = "載入字典與系統設定";
+                postgresGateway.pullReferenceData(SQLiteDatabaseManager.getInstance());
+            }
+            syncState.setLastPullAt(Util.nowUtc());
+            syncState.setLastSyncAt(Util.nowUtc());
+            syncState.setLastSyncToken(snapshot.getNextToken());
+            syncStateRepository.save(syncState);
             report("雲端資料下載完成（未上傳任何本機資料）");
             return new SyncResult(true, "雲端資料下載完成，未上傳任何本機資料。");
         } catch (SyncCancelledException ignored) {
             report("同步已取消");
             return new SyncResult(false, "同步已取消。");
+        } catch (Exception ex) {
+            return new SyncResult(false, "雲端下載失敗（階段：" + stage + "）：「" + rootMessage(ex) + "」");
         } finally {
             this.progressListener = message -> { };
             this.cancellationRequested = () -> false;
+        }
+    }
+
+    private String rootMessage(Throwable error) {
+        Throwable root = error;
+        while (root.getCause() != null && root.getCause() != root) root = root.getCause();
+        return root.getMessage() == null ? root.getClass().getSimpleName() : root.getMessage();
+    }
+
+    private void replaceBusinessSnapshot(RemoteSnapshot snapshot) throws SQLException {
+        SQLiteDatabaseManager manager = lightMemberRepository.getDatabaseManager();
+        try (Connection connection = manager.getConnection()) {
+            try (java.sql.Statement pragma = connection.createStatement()) {
+                pragma.execute("PRAGMA foreign_keys = OFF");
+            }
+            connection.setAutoCommit(false);
+            try (java.sql.Statement statement = connection.createStatement()) {
+                executeSnapshotSql(statement, "清除 donation_supplements", "DELETE FROM donation_supplements");
+                executeSnapshotSql(statement, "清除 household_light_records", "DELETE FROM household_light_records");
+                executeSnapshotSql(statement, "清除 light_numbers", "DELETE FROM light_numbers");
+                executeSnapshotSql(statement, "清除 donations", "DELETE FROM donations");
+                executeSnapshotSql(statement, "清除 light_members", "DELETE FROM light_members");
+                for (LightMember row : snapshot.getMembers()) {
+                    try { insertMemberWithRemoteId(connection, row, "clean"); }
+                    catch (SQLException ex) { throw new SQLException("寫入 light_members id=" + row.getId() + " 失敗", ex); }
+                }
+                for (Donation row : snapshot.getDonations()) {
+                    try { insertDonation(connection, row, "clean"); }
+                    catch (SQLException ex) { throw new SQLException("寫入 donations id=" + row.getId() + ", member_id=" + row.getMemberId() + " 失敗", ex); }
+                }
+                for (LightNumberSyncRow row : snapshot.getLightNumbers()) {
+                    try { insertLightNumberSnapshot(connection, row); }
+                    catch (SQLException ex) { throw new SQLException("寫入 light_numbers id=" + row.getId() + ", member_id=" + row.getMemberId() + " 失敗", ex); }
+                }
+                for (HouseholdLightSyncRow row : snapshot.getHouseholdLightRecords()) {
+                    try { insertHouseholdSnapshot(connection, row); }
+                    catch (SQLException ex) { throw new SQLException("寫入 household_light_records id=" + row.getId() + ", member_id=" + row.getMemberId() + " 失敗", ex); }
+                }
+                for (DonationSupplementSyncRow row : snapshot.getDonationSupplements()) {
+                    try { insertSupplementSnapshot(connection, row); }
+                    catch (SQLException ex) { throw new SQLException("寫入 donation_supplements id=" + row.getId() + ", donation_id=" + row.getDonationId() + " 失敗", ex); }
+                }
+                try (ResultSet violations = statement.executeQuery("PRAGMA foreign_key_check")) {
+                    if (violations.next()) throw new SQLException("本機雲端快照外鍵違規：table=" + violations.getString(1) + ", rowid=" + violations.getString(2) + ", parent=" + violations.getString(3));
+                }
+                connection.commit();
+            } catch (Exception ex) {
+                connection.rollback();
+                if (ex instanceof SQLException sqlException) throw sqlException;
+                throw new SQLException("替換本機資料失敗", ex);
+            } finally {
+                connection.setAutoCommit(true);
+                try (java.sql.Statement pragma = connection.createStatement()) {
+                    pragma.execute("PRAGMA foreign_keys = ON");
+                }
+            }
+        }
+    }
+
+    private void insertMemberWithRemoteId(Connection connection, LightMember member, String syncStatus) throws SQLException {
+        String sql = """
+                INSERT INTO light_members (
+                    id, name, phone, city, dist, address, zip_code, birth_date, lunar_birth_date, age, zodiac, zodiac_year,
+                    birth_time, note, contact_person, id_number, sort_order, ding, kou, is_mail, gender,
+                    is_deleted, uuid, updated_at, deleted_at, version, device_id, sync_status, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """;
+        try (PreparedStatement statement = connection.prepareStatement(sql)) {
+            statement.setObject(1, member.getId());
+            statement.setString(2, member.getName());
+            statement.setString(3, member.getPhone());
+            statement.setString(4, member.getCity());
+            statement.setString(5, member.getDist());
+            statement.setString(6, member.getAddress());
+            statement.setString(7, member.getZipCode());
+            statement.setString(8, member.getBirthDate());
+            statement.setString(9, member.getLunarBirthDate());
+            statement.setObject(10, member.getAge());
+            statement.setString(11, member.getZodiac());
+            statement.setString(12, member.getZodiacYear());
+            statement.setString(13, member.getBirthTime());
+            statement.setString(14, member.getNote());
+            statement.setString(15, member.getContactPerson());
+            statement.setString(16, member.getIdNumber());
+            statement.setObject(17, member.getSortOrder());
+            statement.setObject(18, member.getDing());
+            statement.setObject(19, member.getKou());
+            statement.setString(20, member.getIsMail());
+            statement.setString(21, member.getGender());
+            statement.setInt(22, member.getDeletedAt() != null ? 1 : 0);
+            statement.setString(23, member.getUuid());
+            statement.setString(24, member.getUpdatedAt());
+            statement.setString(25, member.getDeletedAt());
+            statement.setObject(26, member.getVersion());
+            statement.setString(27, member.getDeviceId());
+            statement.setString(28, syncStatus);
+            statement.setString(29, member.getCreatedAt());
+            statement.executeUpdate();
+        }
+    }
+
+    private void executeSnapshotSql(java.sql.Statement statement, String stage, String sql) throws SQLException {
+        try {
+            statement.executeUpdate(sql);
+        } catch (SQLException ex) {
+            throw new SQLException(stage + "失敗", ex);
+        }
+    }
+
+    private void insertLightNumberSnapshot(Connection connection, LightNumberSyncRow row) throws SQLException {
+        try (PreparedStatement statement = connection.prepareStatement("""
+                INSERT INTO light_numbers (id, management_type, light_type, serial_number, member_id, principal_name, status, created_by, created_at, updated_by, updated_at, registered_at, deleted_by, deleted_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """)) {
+            bindLightNumber(statement, row);
+            statement.executeUpdate();
+        }
+    }
+
+    private void insertHouseholdSnapshot(Connection connection, HouseholdLightSyncRow row) throws SQLException {
+        try (PreparedStatement statement = connection.prepareStatement("""
+                INSERT INTO household_light_records (id, member_id, light_type_id, roc_year, light_no, note, created_by, created_at, updated_by, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """)) {
+            bindHouseholdLight(statement, row);
+            statement.executeUpdate();
+        }
+    }
+
+    private void insertSupplementSnapshot(Connection connection, DonationSupplementSyncRow row) throws SQLException {
+        try (PreparedStatement statement = connection.prepareStatement("""
+                INSERT INTO donation_supplements (id, donation_id, supplement_date, supplement_no, source_type, created_by, created_at, updated_by, updated_at, is_deleted)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """)) {
+            bindDonationSupplement(statement, row);
+            statement.executeUpdate();
         }
     }
 

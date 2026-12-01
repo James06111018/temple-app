@@ -34,6 +34,8 @@ import java.util.ResourceBundle;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.nio.file.Path;
+import java.nio.file.Files;
+import java.nio.charset.StandardCharsets;
 
 public class TempleApplication extends Application {
     private boolean loginRecordFinished = false;
@@ -42,10 +44,14 @@ public class TempleApplication extends Application {
     private final AtomicReference<Stage> syncProgressStageRef = new AtomicReference<>();
     private final AtomicReference<Timeline> syncElapsedTimelineRef = new AtomicReference<>();
     private SyncService syncService;
+    private boolean freshDatabaseStartup;
+    private Path versionFile;
+    private String currentVersion;
 
     @Override
     public void start(Stage stage) throws Exception {
         ResourceBundle bundle = ResourceBundle.getBundle("tw.org.il.dongsheng.templeapp.strings");
+        freshDatabaseStartup = prepareDatabaseForStartup();
         initializeAuthTables();
         ensureSyncSettings(stage);
         syncService = createSyncService();
@@ -200,8 +206,63 @@ public class TempleApplication extends Application {
 
     private void runInitialSync(Stage stage) {
         PauseTransition delay = new PauseTransition(Duration.millis(800));
-        delay.setOnFinished(event -> runSyncInBackground(false, stage));
+        delay.setOnFinished(event -> {
+            if (freshDatabaseStartup) {
+                runFreshDatabaseDownload(stage);
+            } else {
+                runSyncInBackground(false, stage);
+            }
+        });
         delay.play();
+    }
+
+    private boolean prepareDatabaseForStartup() throws SQLException {
+        boolean developerLaunch = Boolean.getBoolean("temple.developerLaunch")
+                || Boolean.parseBoolean(System.getenv().getOrDefault("TEMPLE_DEVELOPER_LAUNCH", "false"));
+        currentVersion = AppConfig.getVersion();
+        versionFile = SQLiteDatabaseManager.getDatabaseDirectory().resolve("app-version.txt");
+        String previousVersion = "";
+        try {
+            if (Files.exists(versionFile)) {
+                previousVersion = Files.readString(versionFile, StandardCharsets.UTF_8).trim();
+            }
+        } catch (IOException ex) {
+            throw new SQLException("讀取本機資料庫版本資訊失敗", ex);
+        }
+        boolean versionChanged = currentVersion != null && !currentVersion.isBlank()
+                && !currentVersion.contains("${") && !currentVersion.equals(previousVersion);
+        boolean reset = developerLaunch || versionChanged;
+        SQLiteDatabaseManager.prepareFreshDatabaseIfNeeded(reset);
+        return reset;
+    }
+
+    private void runFreshDatabaseDownload(Stage stage) {
+        if (syncService == null || !syncing.compareAndSet(false, true)) {
+            Platform.runLater(() -> AlertDialog.showError("雲端下載", "同步服務無法使用；本機資料庫已重建，請檢查雲端連線後重新啟動。"));
+            return;
+        }
+        Platform.runLater(() -> showSyncProgress(stage, false));
+        Thread thread = new Thread(() -> {
+            try {
+                SyncResult result = syncService.downloadAllFromCloud();
+                if (result.isSuccess()) {
+                    if (currentVersion != null && !currentVersion.isBlank() && !currentVersion.contains("${")) {
+                        Files.createDirectories(versionFile.getParent());
+                        Files.writeString(versionFile, currentVersion, StandardCharsets.UTF_8);
+                    }
+                } else {
+                    Platform.runLater(() -> AlertDialog.showError("雲端下載", result.getMessage()));
+                }
+            } catch (Exception ex) {
+                Platform.runLater(() -> AlertDialog.showError("雲端下載", "下載雲端資料失敗：" + ex.getMessage()));
+            } finally {
+                syncing.set(false);
+                Platform.runLater(this::hideSyncProgress);
+                runUpdateCheck(stage);
+            }
+        }, "initial-cloud-download");
+        thread.setDaemon(true);
+        thread.start();
     }
 
     private void runShutdownSyncAndClose(Stage stage) {

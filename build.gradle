@@ -36,6 +36,10 @@ application {
     mainClass = 'tw.org.il.dongsheng.templeapp.TempleApplication'
 }
 
+tasks.named('run') {
+    systemProperty 'temple.developerLaunch', 'true'
+}
+
 javafx {
     version = '17.0.11'
     modules = ['javafx.controls', 'javafx.fxml', 'javafx.swing']
