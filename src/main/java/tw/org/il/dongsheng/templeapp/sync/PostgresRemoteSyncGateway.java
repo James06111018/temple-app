@@ -6,6 +6,7 @@ import tw.org.il.dongsheng.templeapp.model.AppRole;
 import tw.org.il.dongsheng.templeapp.model.LightMember;
 import tw.org.il.dongsheng.templeapp.model.MeritBoxOpening;
 import tw.org.il.dongsheng.templeapp.model.MeritCategory;
+import tw.org.il.dongsheng.templeapp.model.DictionaryItem;
 
 import java.sql.Connection;
 import java.sql.DriverManager;
@@ -40,6 +41,7 @@ public class PostgresRemoteSyncGateway implements RemoteSyncGateway {
             local.setAutoCommit(false);
             try {
                 try (Statement statement = local.createStatement()) {
+                    statement.execute("PRAGMA defer_foreign_keys = ON");
                     statement.executeUpdate("DELETE FROM dictionary_items");
                 }
                 copyTable(remote, local, "dictionary_items", "id, parent_item_id, code, name, description, amount, direction, default_amount, enabled, sort_order, source_table, source_id, created_by, created_at, updated_by, updated_at, item_type");
@@ -48,6 +50,81 @@ public class PostgresRemoteSyncGateway implements RemoteSyncGateway {
             } catch (SQLException ex) {
                 local.rollback();
                 throw ex;
+            }
+        }
+    }
+
+    public void pullDictionaryItems(SQLiteDatabaseManager databaseManager) throws SQLException {
+        try (Connection remote = openConnection(); Connection local = databaseManager.getConnection()) {
+            local.setAutoCommit(false);
+            try {
+                try (Statement statement = local.createStatement()) {
+                    statement.execute("PRAGMA defer_foreign_keys = ON");
+                    statement.executeUpdate("DELETE FROM dictionary_items");
+                }
+                copyTable(remote, local, "dictionary_items", "id, parent_item_id, code, name, description, amount, direction, default_amount, enabled, sort_order, source_table, source_id, created_by, created_at, updated_by, updated_at, item_type");
+                local.commit();
+            } catch (SQLException ex) {
+                local.rollback();
+                throw ex;
+            }
+        }
+    }
+
+    /** Saves one shared dictionary item immediately and returns its cloud ID. */
+    public int pushDictionaryItem(DictionaryItem item, String changedBy, boolean newItem) throws SQLException {
+        String columns = """
+                parent_item_id, code, name, description, amount, direction, default_amount,
+                enabled, sort_order, created_by, created_at, updated_by, updated_at, item_type
+                """;
+        String insertId = newItem ? "" : "id, ";
+        String values = newItem
+                ? "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, ?, CURRENT_TIMESTAMP, ?)"
+                : "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, ?, CURRENT_TIMESTAMP, ?)";
+        String conflict = newItem ? """
+                ON CONFLICT (item_type, (COALESCE(parent_item_id, 0::bigint)), code)
+                WHERE code IS NOT NULL
+                """ : "ON CONFLICT (id)";
+        String update = """
+                DO UPDATE SET
+                    parent_item_id = EXCLUDED.parent_item_id,
+                    code = EXCLUDED.code,
+                    item_type = EXCLUDED.item_type,
+                    name = EXCLUDED.name,
+                    description = EXCLUDED.description,
+                    amount = EXCLUDED.amount,
+                    direction = EXCLUDED.direction,
+                    default_amount = EXCLUDED.default_amount,
+                    enabled = EXCLUDED.enabled,
+                    sort_order = EXCLUDED.sort_order,
+                    updated_by = EXCLUDED.updated_by,
+                    updated_at = CURRENT_TIMESTAMP
+                RETURNING id
+                """;
+        String sql = """
+                INSERT INTO dictionary_items (
+                    %s%s
+                ) %s %s %s
+                """.formatted(insertId, columns, values, conflict, update);
+        try (Connection connection = openConnection();
+             PreparedStatement statement = connection.prepareStatement(sql)) {
+            int index = 1;
+            if (!newItem) statement.setInt(index++, item.getId());
+            statement.setObject(index++, item.getParentItemId());
+            statement.setString(index++, item.getCode());
+            statement.setString(index++, item.getName());
+            statement.setString(index++, item.getDescription());
+            statement.setObject(index++, item.getAmount());
+            statement.setString(index++, item.getDirection());
+            statement.setObject(index++, item.getDefaultAmount());
+            statement.setInt(index++, item.isEnabled() ? 1 : 0);
+            statement.setObject(index++, item.getSortOrder());
+            statement.setString(index++, changedBy);
+            statement.setString(index++, changedBy);
+            statement.setString(index, item.getItemType());
+            try (ResultSet resultSet = statement.executeQuery()) {
+                if (!resultSet.next()) throw new SQLException("雲端未回傳詞彙項目 ID");
+                return resultSet.getInt(1);
             }
         }
     }

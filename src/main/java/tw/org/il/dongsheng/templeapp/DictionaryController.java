@@ -19,6 +19,7 @@ import javafx.stage.Window;
 import tw.org.il.dongsheng.templeapp.model.DictionaryItem;
 import tw.org.il.dongsheng.templeapp.repository.sqlite.SQLiteDatabaseManager;
 import tw.org.il.dongsheng.templeapp.repository.sqlite.SQLiteDictionaryRepository;
+import tw.org.il.dongsheng.templeapp.sync.ReferenceDataSyncService;
 import tw.org.il.dongsheng.templeapp.util.AlertDialog;
 import tw.org.il.dongsheng.templeapp.util.Util;
 
@@ -55,8 +56,9 @@ public class DictionaryController {
         repository = new SQLiteDictionaryRepository(SQLiteDatabaseManager.getInstance());
         try {
             repository.createTable();
+            ReferenceDataSyncService.refreshDictionary(SQLiteDatabaseManager.getInstance());
         } catch (SQLException e) {
-            throw new RuntimeException(e);
+            AlertDialog.showWarning("詞彙設定", "無法重新載入雲端詞彙，先顯示本機資料：" + e.getMessage());
         }
 
         setupColumns();
@@ -110,7 +112,7 @@ public class DictionaryController {
             AlertDialog.showInfo("詞彙設定", "請先選擇類別");
             return;
         }
-        editItem("修改類別", null, selected, "DONATION");
+        editItem("修改類別", null, selected, selected.getItemType());
     }
 
     @FXML
@@ -118,6 +120,10 @@ public class DictionaryController {
         DictionaryItem category = categoryTable.getSelectionModel().getSelectedItem();
         if (category == null) {
             AlertDialog.showInfo("詞彙設定", "請先選擇所屬類別");
+            return;
+        }
+        if (!"DONATION".equals(category.getItemType())) {
+            AlertDialog.showInfo("詞彙設定", "燈種不使用款項摘要");
             return;
         }
         editItem("新增款項摘要", category.getId(), null, "DONATION");
@@ -169,18 +175,32 @@ public class DictionaryController {
 
         DictionaryItem edited = result.get();
         edited.setParentItemId(parentItemId);
-        edited.setItemType(itemType);
+        if (parentItemId != null || !List.of("DONATION", "LIGHT").contains(edited.getItemType())) {
+            edited.setItemType(itemType);
+        }
+        boolean newItem = edited.getId() == null;
         try {
-            if (edited.getId() == null) {
+            if (newItem) {
                 repository.saveItem(edited, AuthSession.getCurrentOperatorName());
             } else {
                 repository.updateItem(edited, AuthSession.getCurrentOperatorName());
             }
-            reloadAll();
-            selectEditedItem(edited.getId(), parentItemId, itemType);
-            AlertDialog.showInfo("詞彙設定", "儲存成功");
         } catch (SQLException e) {
             throw new RuntimeException(e);
+        }
+
+        SQLException syncError = null;
+        try {
+            ReferenceDataSyncService.publish(edited, AuthSession.getCurrentOperatorName(), repository, newItem);
+        } catch (SQLException e) {
+            syncError = e;
+        }
+        reloadAll();
+        selectEditedItem(edited.getId(), parentItemId, edited.getItemType());
+        if (syncError == null) {
+            AlertDialog.showInfo("詞彙設定", "儲存成功，已同步雲端");
+        } else {
+            AlertDialog.showWarning("詞彙設定", "已儲存本機，但雲端同步失敗：" + syncError.getMessage());
         }
     }
 
@@ -193,6 +213,7 @@ public class DictionaryController {
         if (window != null) dialog.initOwner(window);
 
         boolean categoryItem = "DONATION".equals(itemType) && parentItemId == null;
+        boolean rootCategory = parentItemId == null && List.of("DONATION", "LIGHT").contains(itemType);
         TextField codeField = new TextField(item == null ? "" : safe(item.getCode()));
         TextField nameField = new TextField(item == null ? "" : safe(item.getName()));
         ComboBox<String> directionBox = new ComboBox<>(FXCollections.observableArrayList("+", "-"));
@@ -201,6 +222,11 @@ public class DictionaryController {
                 ? item == null || item.getAmount() == null ? "" : String.valueOf(item.getAmount())
                 : String.valueOf(item.getDefaultAmount()));
         TextField sortField = new TextField(item == null || item.getSortOrder() == null ? "" : String.valueOf(item.getSortOrder()));
+        ComboBox<CategoryKind> categoryKindBox = new ComboBox<>(FXCollections.observableArrayList(
+                new CategoryKind("DONATION", "款項類別"),
+                new CategoryKind("LIGHT", "燈種")
+        ));
+        categoryKindBox.getSelectionModel().select("LIGHT".equals(itemType) ? 1 : 0);
         CheckBox enabledBox = new CheckBox();
         enabledBox.setSelected(item == null || item.isEnabled());
         TextArea descriptionField = new TextArea(item == null ? "" : safe(item.getDescription()));
@@ -213,6 +239,9 @@ public class DictionaryController {
         form.addRow(0, new Label(categoryItem ? "代碼" : "編號"), codeField);
         form.addRow(1, new Label("名稱"), nameField);
         int row = 2;
+        if (rootCategory) {
+            form.addRow(row++, new Label("類型"), categoryKindBox);
+        }
         if (categoryItem) {
             form.addRow(row++, new Label("收(+)付(-)"), directionBox);
             form.addRow(row++, new Label("預設金額"), amountField);
@@ -232,6 +261,9 @@ public class DictionaryController {
         dialog.setResultConverter(button -> {
             if (button != ButtonType.OK) return null;
             DictionaryItem edited = item == null ? new DictionaryItem() : item;
+            if (rootCategory) {
+                edited.setItemType(categoryKindBox.getValue() == null ? "DONATION" : categoryKindBox.getValue().value());
+            }
             edited.setCode(codeField.getText() == null ? null : codeField.getText().trim());
             edited.setName(nameField.getText().trim());
             if (categoryItem) {
@@ -261,7 +293,12 @@ public class DictionaryController {
         try {
             Integer selectedId = categoryTable.getSelectionModel().getSelectedItem() == null
                     ? null : categoryTable.getSelectionModel().getSelectedItem().getId();
-            categoryTable.setItems(FXCollections.observableArrayList(repository.findRootsByType("DONATION")));
+            List<DictionaryItem> categoryItems = new java.util.ArrayList<>(repository.findRootsByType("DONATION"));
+            categoryItems.addAll(repository.findRootsByType("LIGHT"));
+            categoryItems.sort(java.util.Comparator.comparing(
+                    item -> item.getSortOrder() == null ? item.getId() : item.getSortOrder()
+            ));
+            categoryTable.setItems(FXCollections.observableArrayList(categoryItems));
             if (selectedId != null) selectById(categoryTable, selectedId);
             if (categoryTable.getSelectionModel().getSelectedItem() == null && !categoryTable.getItems().isEmpty()) {
                 categoryTable.getSelectionModel().selectFirst();
@@ -274,7 +311,7 @@ public class DictionaryController {
 
     private void reloadSummaries() {
         DictionaryItem selected = categoryTable.getSelectionModel().getSelectedItem();
-        if (selected == null) {
+        if (selected == null || !"DONATION".equals(selected.getItemType())) {
             summaryTable.getItems().clear();
             return;
         }
@@ -296,7 +333,7 @@ public class DictionaryController {
 
     private void selectEditedItem(Integer id, Integer parentItemId, String itemType) {
         if (id == null) return;
-        if ("DONATION".equals(itemType) && parentItemId == null) {
+        if (List.of("DONATION", "LIGHT").contains(itemType) && parentItemId == null) {
             selectById(categoryTable, id);
             return;
         }
@@ -313,5 +350,12 @@ public class DictionaryController {
                     table.getSelectionModel().select(item);
                     return true;
                 }).orElse(false);
+    }
+
+    private record CategoryKind(String value, String label) {
+        @Override
+        public String toString() {
+            return label;
+        }
     }
 }

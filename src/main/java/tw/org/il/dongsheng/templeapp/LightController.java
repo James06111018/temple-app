@@ -30,6 +30,7 @@ import tw.org.il.dongsheng.templeapp.repository.LightMemberRepository;
 import tw.org.il.dongsheng.templeapp.repository.sqlite.SQLiteAddressRepository;
 import tw.org.il.dongsheng.templeapp.repository.sqlite.SQLiteDatabaseManager;
 import tw.org.il.dongsheng.templeapp.repository.sqlite.SQLiteDictionaryRepository;
+import tw.org.il.dongsheng.templeapp.sync.ReferenceDataSyncService;
 import tw.org.il.dongsheng.templeapp.repository.sqlite.SQLiteDonationRepository;
 import tw.org.il.dongsheng.templeapp.repository.sqlite.SQLiteHouseholdLightRepository;
 import tw.org.il.dongsheng.templeapp.repository.sqlite.SQLiteLightMemberRepository;
@@ -1627,6 +1628,12 @@ public class LightController {
         if (!hasSavedMemberData()) {
             AlertDialog.showWarning("信眾點燈", "請先查詢基本資料！");
             return;
+        }
+
+        try {
+            ReferenceDataSyncService.refreshDictionary(SQLiteDatabaseManager.getInstance());
+        } catch (SQLException e) {
+            AlertDialog.showWarning("全戶點燈", "無法重新載入雲端燈種，先使用本機資料：" + e.getMessage());
         }
 
         FXMLLoader loader = new FXMLLoader(getClass().getResource("household-light.fxml"));

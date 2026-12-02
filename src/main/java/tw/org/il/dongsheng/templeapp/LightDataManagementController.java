@@ -22,6 +22,7 @@ import tw.org.il.dongsheng.templeapp.repository.sqlite.SQLiteDatabaseManager;
 import tw.org.il.dongsheng.templeapp.repository.sqlite.SQLiteDictionaryRepository;
 import tw.org.il.dongsheng.templeapp.repository.sqlite.SQLiteLightNumberRepository;
 import tw.org.il.dongsheng.templeapp.repository.sqlite.SQLiteSystemSettingsRepository;
+import tw.org.il.dongsheng.templeapp.sync.ReferenceDataSyncService;
 import tw.org.il.dongsheng.templeapp.util.AlertDialog;
 import tw.org.il.dongsheng.templeapp.util.LightManagementReportBuilder;
 import tw.org.il.dongsheng.templeapp.util.LightTypeUtil;
@@ -68,6 +69,11 @@ public class LightDataManagementController {
             lightNumberRepository.createTable();
         } catch (SQLException e) {
             throw new IllegalStateException("建立燈號管理資料表失敗", e);
+        }
+        try {
+            ReferenceDataSyncService.refreshDictionary(SQLiteDatabaseManager.getInstance());
+        } catch (SQLException e) {
+            AlertDialog.showWarning("燈號管理", "無法重新載入雲端燈種，先使用本機資料：" + e.getMessage());
         }
         initializeRecordTable();
         initializeReportFilters();
@@ -299,8 +305,8 @@ public class LightDataManagementController {
         try {
             repository.migrateFromLegacy();
             LinkedHashSet<String> prefixes = new LinkedHashSet<>();
-            for (DictionaryItem item
-                    : repository.findEnabledItemsByType(SQLiteDictionaryRepository.TYPE_LIGHT)) {
+            for (DictionaryItem item : repository.findHouseholdLightTypes()) {
+                if (!item.isEnabled()) continue;
                 String name = item.getName() == null ? "" : item.getName().trim();
                 if (name.isEmpty() || "安太歲".equals(name)) {
                     continue;

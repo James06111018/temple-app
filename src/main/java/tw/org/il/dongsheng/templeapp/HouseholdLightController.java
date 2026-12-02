@@ -246,11 +246,11 @@ public class HouseholdLightController {
             return;
         }
 
-        boolean selectedBrightLight = selectedLights.stream().anyMatch(light -> isBrightLight(light.lightType()));
-        Integer incenseAmount = selectedBrightLight
-                ? calculateBrightLightCharge(selectedRow)
+        boolean autoCalculated = shouldAutoCalculateLightCharge(selectedRow, selectedLights);
+        Integer incenseAmount = autoCalculated
+                ? calculateSelectedLightCharge(selectedRow, selectedLights)
                 : Util.parseInteger(incenseAmountField.getText());
-        if (incenseAmount == null || (!selectedBrightLight && incenseAmount <= 0)) {
+        if (incenseAmount == null || (!autoCalculated && incenseAmount <= 0)) {
             AlertDialog.showWarning("全戶點燈", "請輸入油香金額");
             return;
         }
@@ -338,10 +338,9 @@ public class HouseholdLightController {
             incenseAmountField.setEditable(true);
             return;
         }
-        LightType brightLight = lightTypes.stream().filter(this::isBrightLight).findFirst().orElse(null);
-        boolean selected = brightLight != null && row.lightProperty(brightLight.getId()).get();
-        if (selected) {
-            incenseAmountField.setText(String.valueOf(calculateBrightLightCharge(row)));
+        List<SelectedLight> selectedLights = collectSelectedLights(row);
+        if (shouldAutoCalculateLightCharge(row, selectedLights)) {
+            incenseAmountField.setText(String.valueOf(calculateSelectedLightCharge(row, selectedLights)));
             incenseAmountField.setEditable(false);
             brightLightAmountApplied = true;
         } else {
@@ -353,23 +352,34 @@ public class HouseholdLightController {
         }
     }
 
-    private int calculateBrightLightCharge(HouseholdLightRow row) {
-        LightType brightLight = lightTypes.stream().filter(this::isBrightLight).findFirst().orElse(null);
-        if (brightLight == null || !row.lightProperty(brightLight.getId()).get()) {
-            return 0;
-        }
+    private boolean shouldAutoCalculateLightCharge(HouseholdLightRow row, List<SelectedLight> selectedLights) {
+        return selectedLights.stream().anyMatch(selected -> isBrightLight(selected.lightType())
+                || chargeForNewLight(row, selected.lightType()) > 0);
+    }
 
-        HouseholdLightRecord currentRecord = existingRecord(new SelectedLight(row, brightLight));
+    private int calculateSelectedLightCharge(HouseholdLightRow row, List<SelectedLight> selectedLights) {
+        return selectedLights.stream()
+                .mapToInt(selected -> chargeForNewLight(row, selected.lightType()))
+                .sum();
+    }
+
+    private int chargeForNewLight(HouseholdLightRow row, LightType lightType) {
+        HouseholdLightRecord currentRecord = existingRecord(new SelectedLight(row, lightType));
         if (currentRecord != null && !Util.isBlank(currentRecord.getLightNo())) {
             return 0;
         }
 
-        long alreadyRegistered = currentMembers.stream()
-                .filter(member -> !member.getId().equals(row.member().getId()))
-                .map(member -> currentRecordMap.get(recordKey(member.getId(), brightLight.getId())))
-                .filter(record -> record != null && !Util.isBlank(record.getLightNo()))
-                .count();
-        return alreadyRegistered < BRIGHT_LIGHT_PAID_MEMBER_LIMIT ? BRIGHT_LIGHT_PRICE : 0;
+        if (isBrightLight(lightType)) {
+            long alreadyRegistered = currentMembers.stream()
+                    .filter(member -> !member.getId().equals(row.member().getId()))
+                    .map(member -> currentRecordMap.get(recordKey(member.getId(), lightType.getId())))
+                    .filter(record -> record != null && !Util.isBlank(record.getLightNo()))
+                    .count();
+            if (alreadyRegistered >= BRIGHT_LIGHT_PAID_MEMBER_LIMIT) {
+                return 0;
+            }
+        }
+        return lightType.getAmount() == null ? 0 : Math.max(0, lightType.getAmount());
     }
 
     private boolean isBrightLight(LightType lightType) {

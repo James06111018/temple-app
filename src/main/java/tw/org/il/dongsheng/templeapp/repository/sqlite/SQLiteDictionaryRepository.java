@@ -81,7 +81,18 @@ public class SQLiteDictionaryRepository {
     }
 
     public List<DictionaryItem> findEnabledItemsByType(String type) throws SQLException {
+        if (TYPE_LIGHT.equals(type)) {
+            return findItems("WHERE parent_item_id IS NULL AND enabled = 1 AND (item_type = 'LIGHT' OR code IN ("
+                    + String.join(",", Collections.nCopies(HOUSEHOLD_LIGHT_CODES.size(), "?")) + "))",
+                    new ArrayList<>(HOUSEHOLD_LIGHT_CODES));
+        }
         return findEnabledItemsByCodes(codesForType(type));
+    }
+
+    public List<DictionaryItem> findHouseholdLightTypes() throws SQLException {
+        return findItems("WHERE parent_item_id IS NULL AND (item_type = 'LIGHT' OR code IN ("
+                + String.join(",", Collections.nCopies(HOUSEHOLD_LIGHT_CODES.size(), "?")) + "))",
+                new ArrayList<>(HOUSEHOLD_LIGHT_CODES));
     }
 
     public List<DictionaryItem> findAllItems() throws SQLException {
@@ -254,6 +265,44 @@ public class SQLiteDictionaryRepository {
         return updated;
     }
 
+    public void reassignItemId(int oldId, int newId) throws SQLException {
+        if (oldId == newId) return;
+        try (Connection connection = databaseManager.getConnection();
+             Statement statement = connection.createStatement()) {
+            connection.setAutoCommit(false);
+            try {
+                statement.execute("PRAGMA defer_foreign_keys = ON");
+                try (PreparedStatement updateChildren = connection.prepareStatement(
+                        "UPDATE dictionary_items SET parent_item_id = ? WHERE parent_item_id = ?");
+                     PreparedStatement updateItem = connection.prepareStatement(
+                             "UPDATE dictionary_items SET id = ? WHERE id = ?");
+                     PreparedStatement updateAudits = connection.prepareStatement(
+                             "UPDATE dictionary_audits SET target_id = ? WHERE target_table = 'dictionary_items' AND target_id = ?")) {
+                    updateChildren.setInt(1, newId);
+                    updateChildren.setInt(2, oldId);
+                    updateChildren.executeUpdate();
+                    updateItem.setInt(1, newId);
+                    updateItem.setInt(2, oldId);
+                    if (updateItem.executeUpdate() == 0) throw new SQLException("找不到待更新的本機詞彙項目");
+                    updateAudits.setInt(1, newId);
+                    updateAudits.setInt(2, oldId);
+                    updateAudits.executeUpdate();
+                }
+                try (PreparedStatement sequence = connection.prepareStatement(
+                        "UPDATE sqlite_sequence SET seq = MAX(seq, ?) WHERE name = 'dictionary_items'")) {
+                    sequence.setInt(1, newId);
+                    sequence.executeUpdate();
+                }
+                connection.commit();
+            } catch (SQLException ex) {
+                connection.rollback();
+                throw ex;
+            } finally {
+                connection.setAutoCommit(true);
+            }
+        }
+    }
+
     public DictionaryItem findItemById(Integer id) throws SQLException {
         if (id == null) {
             return null;
@@ -277,7 +326,8 @@ public class SQLiteDictionaryRepository {
     }
 
     public LightType toLightType(DictionaryItem item) {
-        return new LightType(item.getId(), item.getCode(), item.getName(), item.isEnabled(), item.getSortOrder());
+        Integer amount = item.getDefaultAmount() == null ? item.getAmount() : item.getDefaultAmount();
+        return new LightType(item.getId(), item.getCode(), item.getName(), amount, item.isEnabled(), item.getSortOrder());
     }
 
     private void addColumnIfMissing(Connection connection, String tableName, String columnName, String columnDefinition) throws SQLException {
