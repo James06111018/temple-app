@@ -12,6 +12,7 @@ public class DictionaryItem {
     private boolean enabled;
     private Integer sortOrder;
     private Integer parentItemId;
+    private String itemType;
 
     public DictionaryItem() {
     }
@@ -36,6 +37,11 @@ public class DictionaryItem {
         this.enabled = enabled;
         this.sortOrder = sortOrder;
         this.parentItemId = parentItemId;
+    }
+
+    public DictionaryItem(Integer id, String categoryCode, String code, String name, String description, Integer amount, String direction, Integer defaultAmount, boolean enabled, Integer sortOrder, Integer parentItemId, String itemType) {
+        this(id, categoryCode, code, name, description, amount, direction, defaultAmount, enabled, sortOrder, parentItemId);
+        this.itemType = itemType;
     }
 
     public Integer getId() {
@@ -121,6 +127,10 @@ public class DictionaryItem {
     public Integer getParentItemId() {
         return parentItemId;
     }
+
+    public String getItemType() { return itemType; }
+
+    public void setItemType(String itemType) { this.itemType = itemType; }
 
     public void setParentItemId(Integer parentItemId) {
         this.parentItemId = parentItemId;

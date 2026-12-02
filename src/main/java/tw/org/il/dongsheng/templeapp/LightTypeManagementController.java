@@ -67,7 +67,7 @@ public class LightTypeManagementController {
 
         try {
             if (type.getId() == null) {
-                repository.saveItem(SQLiteDictionaryRepository.TYPE_LIGHT, type, AuthSession.getCurrentOperatorName());
+                repository.saveItem(type, AuthSession.getCurrentOperatorName());
             } else {
                 repository.updateItem(type, AuthSession.getCurrentOperatorName());
             }
@@ -84,9 +84,7 @@ public class LightTypeManagementController {
         }
         try {
             lightTypeTable.setItems(FXCollections.observableArrayList(
-                    repository.findAllItems().stream()
-                            .filter(item -> "LIGHT".equals(item.getCategoryCode()))
-                            .toList()
+                    repository.findItemsByCodes(SQLiteDictionaryRepository.HOUSEHOLD_LIGHT_CODES)
             ));
         } catch (SQLException e) {
             throw new RuntimeException(e);

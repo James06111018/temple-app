@@ -1,3 +1,9 @@
+.root {
+    /* Use a readable Traditional Chinese fallback on both Windows and macOS. */
+    -fx-font-family: "Microsoft JhengHei", "PingFang TC", "Noto Sans CJK TC", sans-serif;
+    -fx-font-size: 14px;
+}
+
 .btn-action {
     -fx-background-color: #ffdead; /* 橘黃色按鈕 */
     -fx-border-color: #8b4513;
@@ -81,6 +87,10 @@
 
 .text-field {
     -fx-border-color: #999;
+}
+
+.member-name-field {
+    -fx-font-size: 18px;
 }
 
 /* 1. 只針對標題列區塊著色 */

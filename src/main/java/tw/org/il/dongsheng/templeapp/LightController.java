@@ -315,10 +315,11 @@ public class LightController {
                     ? SQLiteDictionaryRepository.TYPE_DONATION_GHOST
                     : SQLiteDictionaryRepository.TYPE_DONATION_LIGHT;
             List<DictionaryItem> categories = dictionaryRepository.findEnabledItemsByType(dictionaryType);
-
             donateTypeField.setItems(Util.toObservableList(categories));
-
-            categories.stream().forEach(action-> categoryMap.put(String.valueOf(action.getId()), action.toString()));
+            categoryMap.clear();
+            dictionaryRepository.findRootItems().forEach(item ->
+                    categoryMap.put(String.valueOf(item.getId()), item.toString())
+            );
 
             donateTypeField.setOnAction(e -> {
                 DictionaryItem d = donateTypeField.getValue();
@@ -828,9 +829,7 @@ public class LightController {
     private DonationSupplementInput showDonationSupplementDialog(Donation donation) {
         List<DictionaryItem> reasons;
         try {
-            reasons = dictionaryRepository.findEnabledItemsByType(
-                    SQLiteDictionaryRepository.TYPE_SUPPLEMENT_REASON
-            );
+            reasons = findReasonItems("補登原因");
         } catch (SQLException e) {
             throw new RuntimeException("讀取補據原因詞彙失敗", e);
         }
@@ -913,7 +912,9 @@ public class LightController {
 
     private DictionaryItem selectDonationReason(String title, String dictionaryType) {
         try {
-            List<DictionaryItem> reasons = dictionaryRepository.findEnabledItemsByType(dictionaryType);
+            String rootName = SQLiteDictionaryRepository.TYPE_DELETE_REASON.equals(dictionaryType)
+                    ? "刪除原因" : "補登原因";
+            List<DictionaryItem> reasons = findReasonItems(rootName);
             if (reasons.isEmpty()) {
                 AlertDialog.showWarning(title, "詞彙設定中目前沒有可選擇的原因");
                 return null;
@@ -1424,9 +1425,10 @@ public class LightController {
 
     private void selectDonationSummary() {
         try {
-            List<DictionaryItem> summaries = dictionaryRepository.findEnabledItemsByType(
-                    SQLiteDictionaryRepository.TYPE_DONATION_SUMMARY
-            );
+            DictionaryItem category = donateTypeField.getValue();
+            List<DictionaryItem> summaries = category == null
+                    ? List.of()
+                    : dictionaryRepository.findEnabledChildren(category.getId());
             if (summaries.isEmpty()) {
                 AlertDialog.showInfo("款項摘要", "目前沒有可選擇的款項摘要");
                 return;
@@ -1451,6 +1453,14 @@ public class LightController {
         } catch (SQLException e) {
             throw new RuntimeException("讀取款項摘要失敗", e);
         }
+    }
+
+    private List<DictionaryItem> findReasonItems(String rootName) throws SQLException {
+        DictionaryItem root = dictionaryRepository.findRootItems().stream()
+                .filter(item -> rootName.equals(item.getName()) || rootName.equals(item.getCode()))
+                .findFirst()
+                .orElse(null);
+        return root == null ? List.of() : dictionaryRepository.findEnabledChildren(root.getId());
     }
 
     private void selectDonationFamilyMember() {

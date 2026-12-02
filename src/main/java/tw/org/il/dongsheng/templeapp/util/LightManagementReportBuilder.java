@@ -61,17 +61,17 @@ public final class LightManagementReportBuilder {
             canvas.setMaxSize(LANDSCAPE_WIDTH - 4, LANDSCAPE_HEIGHT - 4);
 
             String honorific = "男".equals(row.gender()) ? "信士" : "信女";
-            String star = safe(prayerSettings.get("tai_sui_star"));
+            String star = chineseDigits(prayerSettings.get("tai_sui_star"));
 
             // TITLE
             addVerticalCentered(canvas, "安奉值年太歲疏文", 1030, 32);
-            addHorizontal(canvas, row.lightNumber(), 970, 680, 28);
+            addHorizontal(canvas, chineseDigits(row.lightNumber()), 970, 680, 28);
 
             addVertical(canvas, "伏  以", 950, 126, 20);
             addVertical(canvas, "太歲慈光  兆民咸沾膏澤", 915, 58, 20);
             addVertical(canvas, "星君普度  萬類端賴陶鎔", 880, 58, 20);
             addVertical(canvas, "謹  據", 845, 108, 20);
-            addVertical(canvas, "中華民國" + safe(row.address()), 810, 80, 20);
+            addVertical(canvas, "中華民國" + chineseDigits(row.address()), 810, 80, 20);
             addVertical(canvas, "吉宅居住 沐恩" + honorific, 775, 570, 20);
 
             addVertical(canvas, "誠惶誠恐稽首頓首謹為安奉", 740, 80, 20);
@@ -80,7 +80,7 @@ public final class LightManagementReportBuilder {
             addVertical(canvas, "值年太歲 " + star + " 星君 寶座前", 635, 58, 20);
             addVertical(
                     canvas,
-                    "恭申意者窃念" + honorific + safe(row.name()) + agePrayerText(row),
+                    "恭申意者窃念" + honorific + chineseDigits(row.name()) + agePrayerText(row),
                     600,
                     80,
                     20
@@ -105,7 +105,7 @@ public final class LightManagementReportBuilder {
             addVertical(canvas, "謹拜疏奉聞", 205, 95, 20);
             addVertical(canvas, "天運", 165, 58, 20);
             addVertical(canvas, establishedPrayerDate(prayerSettings), 165, 118, 20);
-            addVertical(canvas, "沐恩" + honorific + row.name() + "  九叩", 165, 418, 20);
+            addVertical(canvas, "沐恩" + honorific + chineseDigits(row.name()) + "  九叩", 165, 418, 20);
             addVertical(canvas, "上申", 125, 58, 20);
 
             page.getChildren().add(canvas);
@@ -159,11 +159,11 @@ public final class LightManagementReportBuilder {
                 String[] values = row == null
                         ? new String[]{"", "", "", "", ""}
                         : new String[]{
-                                String.valueOf(dataIndex + 1),
-                                safe(row.name()),
+                                chineseNumber(dataIndex + 1),
+                                chineseDigits(row.name()),
                                 lightPrayerBirthText(row),
-                                row.age() == null ? "" : row.age() + "\n歲",
-                                safe(row.address())
+                                row.age() == null ? "" : chineseNumber(row.age()) + "\n歲",
+                                chineseDigits(row.address())
                         };
                 double[] fontSizes = {15, 24, 16, 16, 16};
                 for (int rowIndex = 0; rowIndex < values.length; rowIndex++) {
@@ -405,8 +405,8 @@ public final class LightManagementReportBuilder {
         if (year.isEmpty() && parts.length >= 3) {
             year = trimLeadingZero(parts[parts.length - 3]);
         }
-        return "本命 " + year + " 年 " + month + " 月 " + day + " 日 "
-                + safe(row.birthTime()) + "時 建生";
+        return "本命 " + chineseDigits(year) + " 年 " + month + " 月 " + day + " 日 "
+                + chineseNumericGroups(row.birthTime()) + "時 建生";
     }
 
     private static String agePrayerText(LightRegistrationReportRow row) {
@@ -450,7 +450,8 @@ public final class LightManagementReportBuilder {
         String year = safe(settings.get("tai_sui_year"));
         String month = safe(settings.get("tai_sui_month"));
         String day = safe(settings.get("tai_sui_day"));
-        return year + " 年 " + month + " 月 " + day + " 日";
+        return chineseDigits(year) + " 年 " + chineseNumericGroups(month)
+                + " 月 " + chineseNumericGroups(day) + " 日";
     }
 
     private static String trimLeadingZero(String value) {
@@ -512,9 +513,43 @@ public final class LightManagementReportBuilder {
         }
         String month = parts.length >= 2 ? lunarMonthText(parts[parts.length - 2]) : "";
         String day = parts.length >= 1 ? lunarDayText(parts[parts.length - 1]) : "";
-        String birthTime = safe(row.birthTime());
-        return year + "年" + month + "月" + day + "日"
+        String birthTime = chineseNumericGroups(row.birthTime());
+        return chineseDigits(year) + "年" + month + "月" + day + "日"
                 + (birthTime.isEmpty() ? "" : birthTime + "時");
+    }
+
+    private static String chineseDigits(String value) {
+        String text = safe(value);
+        String[] digits = {"零", "一", "二", "三", "四", "五", "六", "七", "八", "九"};
+        StringBuilder result = new StringBuilder(text.length());
+        for (int index = 0; index < text.length(); index++) {
+            char character = text.charAt(index);
+            result.append(character >= '0' && character <= '9'
+                    ? digits[character - '0']
+                    : character);
+        }
+        return result.toString();
+    }
+
+    private static String chineseNumericGroups(String value) {
+        String text = safe(value);
+        if (text.isEmpty()) {
+            return "";
+        }
+        java.util.regex.Matcher matcher = java.util.regex.Pattern.compile("\\d+").matcher(text);
+        StringBuilder result = new StringBuilder();
+        int previousEnd = 0;
+        while (matcher.find()) {
+            result.append(text, previousEnd, matcher.start());
+            String digits = matcher.group();
+            Integer number = parseNumber(digits);
+            result.append(number != null && number <= 999
+                    ? chineseNumber(number)
+                    : chineseDigits(digits));
+            previousEnd = matcher.end();
+        }
+        result.append(text.substring(previousEnd));
+        return result.toString();
     }
 
     private static String safe(String value) {

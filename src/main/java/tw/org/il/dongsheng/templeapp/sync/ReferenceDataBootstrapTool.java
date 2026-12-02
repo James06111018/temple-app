@@ -21,14 +21,12 @@ public final class ReferenceDataBootstrapTool {
                      config.getProperty("sync.remote.password"))) {
             remote.setAutoCommit(false);
             try {
-                int categories = copy(local, remote, "dictionary_categories", "id, code, name, type, enabled, sort_order, created_by, created_at, updated_by, updated_at",
-                        "id", "code = EXCLUDED.code, name = EXCLUDED.name, type = EXCLUDED.type, enabled = EXCLUDED.enabled, sort_order = EXCLUDED.sort_order, created_by = EXCLUDED.created_by, created_at = EXCLUDED.created_at, updated_by = EXCLUDED.updated_by, updated_at = EXCLUDED.updated_at");
-                int items = copy(local, remote, "dictionary_items", "id, category_id, parent_item_id, code, name, description, amount, direction, default_amount, enabled, sort_order, source_table, source_id, created_by, created_at, updated_by, updated_at",
-                        "id", "category_id = EXCLUDED.category_id, parent_item_id = EXCLUDED.parent_item_id, code = EXCLUDED.code, name = EXCLUDED.name, description = EXCLUDED.description, amount = EXCLUDED.amount, direction = EXCLUDED.direction, default_amount = EXCLUDED.default_amount, enabled = EXCLUDED.enabled, sort_order = EXCLUDED.sort_order, source_table = EXCLUDED.source_table, source_id = EXCLUDED.source_id, created_by = EXCLUDED.created_by, created_at = EXCLUDED.created_at, updated_by = EXCLUDED.updated_by, updated_at = EXCLUDED.updated_at");
+                int items = copy(local, remote, "dictionary_items", "id, parent_item_id, code, name, description, amount, direction, default_amount, enabled, sort_order, source_table, source_id, created_by, created_at, updated_by, updated_at, item_type",
+                        "id", "parent_item_id = EXCLUDED.parent_item_id, code = EXCLUDED.code, name = EXCLUDED.name, description = EXCLUDED.description, amount = EXCLUDED.amount, direction = EXCLUDED.direction, default_amount = EXCLUDED.default_amount, enabled = EXCLUDED.enabled, sort_order = EXCLUDED.sort_order, source_table = EXCLUDED.source_table, source_id = EXCLUDED.source_id, created_by = EXCLUDED.created_by, created_at = EXCLUDED.created_at, updated_by = EXCLUDED.updated_by, updated_at = EXCLUDED.updated_at, item_type = EXCLUDED.item_type");
                 int settings = copy(local, remote, "system_settings", "id, setting_group, setting_key, setting_value, updated_by, updated_at",
                         "id", "setting_group = EXCLUDED.setting_group, setting_key = EXCLUDED.setting_key, setting_value = EXCLUDED.setting_value, updated_by = EXCLUDED.updated_by, updated_at = EXCLUDED.updated_at");
                 remote.commit();
-                System.out.printf("Imported %d categories, %d dictionary items, and %d system settings.%n", categories, items, settings);
+                System.out.printf("Imported %d dictionary items and %d system settings.%n", items, settings);
             } catch (Exception ex) {
                 remote.rollback();
                 throw ex;

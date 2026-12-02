@@ -9,6 +9,8 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Collections;
 import java.util.List;
 
 public class SQLiteDictionaryRepository {
@@ -18,7 +20,9 @@ public class SQLiteDictionaryRepository {
     public static final String TYPE_DONATION_SUMMARY = "DONATION_SUMMARY";
     public static final String TYPE_DELETE_REASON = "DELETE_REASON";
     public static final String TYPE_SUPPLEMENT_REASON = "SUPPLEMENT_REASON";
-    private static final int LIGHT_ID_OFFSET = 10000;
+    public static final List<String> HOUSEHOLD_LIGHT_CODES = List.of("7", "8", "9", "D", "E", "F", "G", "H", "J");
+    public static final List<String> DONATION_LIGHT_CODES = List.of("1", "2", "3", "5", "K", "M", "T", "W", "Z");
+    public static final List<String> DONATION_GHOST_CODES = List.of("1", "T");
 
     private final SQLiteDatabaseManager databaseManager;
 
@@ -30,23 +34,9 @@ public class SQLiteDictionaryRepository {
         try (Connection connection = databaseManager.getConnection();
              Statement statement = connection.createStatement()) {
             statement.execute("""
-                    CREATE TABLE IF NOT EXISTS dictionary_categories (
-                        id INTEGER PRIMARY KEY AUTOINCREMENT,
-                        code TEXT NOT NULL UNIQUE,
-                        name TEXT NOT NULL,
-                        type TEXT NOT NULL,
-                        enabled INTEGER NOT NULL DEFAULT 1,
-                        sort_order INTEGER,
-                        created_by TEXT,
-                        created_at TEXT DEFAULT CURRENT_TIMESTAMP,
-                        updated_by TEXT,
-                        updated_at TEXT DEFAULT CURRENT_TIMESTAMP
-                    )
-                    """);
-            statement.execute("""
                     CREATE TABLE IF NOT EXISTS dictionary_items (
                         id INTEGER PRIMARY KEY AUTOINCREMENT,
-                        category_id INTEGER NOT NULL,
+                        category_id INTEGER,
                         parent_item_id INTEGER,
                         code TEXT,
                         name TEXT NOT NULL,
@@ -62,14 +52,14 @@ public class SQLiteDictionaryRepository {
                         created_at TEXT DEFAULT CURRENT_TIMESTAMP,
                         updated_by TEXT,
                         updated_at TEXT DEFAULT CURRENT_TIMESTAMP,
-                        UNIQUE(category_id, code),
-                        FOREIGN KEY(category_id) REFERENCES dictionary_categories(id),
-                        FOREIGN KEY(parent_item_id) REFERENCES dictionary_items(id)
+                        item_type TEXT,
+                        UNIQUE(category_id, code)
                     )
                     """);
             addColumnIfMissing(connection, "dictionary_items", "parent_item_id", "INTEGER");
             addColumnIfMissing(connection, "dictionary_items", "direction", "TEXT DEFAULT '+'");
             addColumnIfMissing(connection, "dictionary_items", "default_amount", "INTEGER DEFAULT 0");
+            addColumnIfMissing(connection, "dictionary_items", "item_type", "TEXT");
             statement.execute("""
                     CREATE TABLE IF NOT EXISTS dictionary_audits (
                         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -82,56 +72,24 @@ public class SQLiteDictionaryRepository {
                         changed_at TEXT DEFAULT CURRENT_TIMESTAMP
                     )
                     """);
-            statement.execute("CREATE INDEX IF NOT EXISTS idx_dictionary_categories_type ON dictionary_categories(type)");
-            statement.execute("CREATE INDEX IF NOT EXISTS idx_dictionary_items_category ON dictionary_items(category_id)");
             statement.execute("CREATE INDEX IF NOT EXISTS idx_dictionary_items_parent ON dictionary_items(parent_item_id)");
         }
     }
 
     public void migrateFromLegacy() throws SQLException {
         createTable();
-        seedCategory("LIGHT", "點燈", TYPE_LIGHT, 1);
-        seedCategory("DONATION_LIGHT", "信眾點燈款項", TYPE_DONATION_LIGHT, 2);
-        seedCategory("DONATION_GHOST", "中元普渡款項", TYPE_DONATION_GHOST, 3);
-        seedCategory("DONATION_SUMMARY", "摘要", TYPE_DONATION_SUMMARY, 4);
-        seedCategory("DELETE_REASON", "刪除原因", TYPE_DELETE_REASON, 5);
-        seedCategory("SUPPLEMENT_REASON", "補據原因", TYPE_SUPPLEMENT_REASON, 6);
-        migrateLightTypes();
-        migrateDonationCategories();
-        seedDefaultReasonItems();
     }
 
     public List<DictionaryItem> findEnabledItemsByType(String type) throws SQLException {
-        createTable();
-        String sql = """
-                SELECT i.id, c.code AS category_code, i.parent_item_id, i.code, i.name, i.description, i.amount, i.direction, i.default_amount, i.enabled, i.sort_order
-                FROM dictionary_items i
-                JOIN dictionary_categories c ON c.id = i.category_id
-                WHERE c.type = ?
-                  AND c.enabled = 1
-                  AND i.enabled = 1
-                ORDER BY COALESCE(i.sort_order, i.id), i.id
-                """;
-        List<DictionaryItem> items = new ArrayList<>();
-        try (Connection connection = databaseManager.getConnection();
-             PreparedStatement statement = connection.prepareStatement(sql)) {
-            statement.setString(1, type);
-            try (ResultSet resultSet = statement.executeQuery()) {
-                while (resultSet.next()) {
-                    items.add(mapItem(resultSet));
-                }
-            }
-        }
-        return items;
+        return findEnabledItemsByCodes(codesForType(type));
     }
 
     public List<DictionaryItem> findAllItems() throws SQLException {
         createTable();
         String sql = """
-                SELECT i.id, c.code AS category_code, i.parent_item_id, i.code, i.name, i.description, i.amount, i.direction, i.default_amount, i.enabled, i.sort_order
+                SELECT i.id, NULL AS category_code, i.parent_item_id, i.code, i.name, i.description, i.amount, i.direction, i.default_amount, i.enabled, i.sort_order, i.item_type
                 FROM dictionary_items i
-                JOIN dictionary_categories c ON c.id = i.category_id
-                ORDER BY c.sort_order, COALESCE(i.sort_order, i.id), i.id
+                ORDER BY COALESCE(i.sort_order, i.id), i.id
                 """;
         List<DictionaryItem> items = new ArrayList<>();
         try (Connection connection = databaseManager.getConnection();
@@ -145,62 +103,103 @@ public class SQLiteDictionaryRepository {
     }
 
     public List<DictionaryItem> findItemsByType(String type) throws SQLException {
-        createTable();
-        String sql = """
-                SELECT i.id, c.code AS category_code, i.parent_item_id, i.code, i.name, i.description, i.amount, i.direction, i.default_amount, i.enabled, i.sort_order
-                FROM dictionary_items i
-                JOIN dictionary_categories c ON c.id = i.category_id
-                WHERE c.type = ?
-                ORDER BY COALESCE(i.sort_order, i.id), i.id
-                """;
-        List<DictionaryItem> items = new ArrayList<>();
-        try (Connection connection = databaseManager.getConnection();
-             PreparedStatement statement = connection.prepareStatement(sql)) {
-            statement.setString(1, type);
-            try (ResultSet resultSet = statement.executeQuery()) {
-                while (resultSet.next()) {
-                    items.add(mapItem(resultSet));
-                }
-            }
-        }
-        return items;
+        return findItemsByCodes(codesForType(type));
+    }
+
+    public List<DictionaryItem> findItemsByItemType(String itemType) throws SQLException {
+        return findItems("WHERE item_type = ?", itemType);
+    }
+
+    public List<DictionaryItem> findEnabledItemsByItemType(String type) throws SQLException {
+        return findItems("WHERE item_type = ? AND enabled = 1", type);
+    }
+
+    public List<DictionaryItem> findChildrenByType(String type, Integer parentItemId) throws SQLException {
+        return findItems("WHERE item_type = ? AND parent_item_id = ?", List.of(type, parentItemId));
+    }
+
+    public List<DictionaryItem> findRootsByType(String type) throws SQLException {
+        return findItems("WHERE item_type = ? AND parent_item_id IS NULL", type);
     }
 
     public List<DictionaryItem> findItemsByTypeAndParent(String type, Integer parentItemId) throws SQLException {
+        return parentItemId == null ? findRootItems() : findChildren(parentItemId);
+    }
+
+    public List<DictionaryItem> findRootItems() throws SQLException {
+        return findItems("WHERE parent_item_id IS NULL", null);
+    }
+
+    public List<DictionaryItem> findEnabledRootItems() throws SQLException {
+        return findItems("WHERE parent_item_id IS NULL AND enabled = 1", null);
+    }
+
+    public List<DictionaryItem> findChildren(Integer parentItemId) throws SQLException {
+        return findItems("WHERE parent_item_id = ?", parentItemId);
+    }
+
+    public List<DictionaryItem> findEnabledChildren(Integer parentItemId) throws SQLException {
+        return findItems("WHERE parent_item_id = ? AND enabled = 1", parentItemId);
+    }
+
+    public List<DictionaryItem> findEnabledItemsByCodes(Collection<String> codes) throws SQLException {
+        return findItemsByCodes(codes, true);
+    }
+
+    public List<DictionaryItem> findItemsByCodes(Collection<String> codes) throws SQLException {
+        return findItemsByCodes(codes, false);
+    }
+
+    private List<DictionaryItem> findItemsByCodes(Collection<String> codes, boolean enabledOnly) throws SQLException {
+        if (codes == null || codes.isEmpty()) {
+            return List.of();
+        }
+        String placeholders = String.join(",", Collections.nCopies(codes.size(), "?"));
+        String where = "WHERE parent_item_id IS NULL AND code IN (" + placeholders + ")"
+                + (enabledOnly ? " AND enabled = 1" : "");
+        return findItems(where, new ArrayList<>(codes));
+    }
+
+    private List<DictionaryItem> findItems(String where, Object parameter) throws SQLException {
         createTable();
         String sql = """
-                SELECT i.id, c.code AS category_code, i.parent_item_id, i.code, i.name, i.description, i.amount, i.direction, i.default_amount, i.enabled, i.sort_order
-                FROM dictionary_items i
-                JOIN dictionary_categories c ON c.id = i.category_id
-                WHERE c.type = ?
-                  AND ((? IS NULL AND i.parent_item_id IS NULL) OR i.parent_item_id = ?)
-                ORDER BY COALESCE(i.sort_order, i.id), i.id
-                """;
+                SELECT id, NULL AS category_code, parent_item_id, code, name, description, amount, direction, default_amount, enabled, sort_order, item_type
+                FROM dictionary_items
+                """ + where + " ORDER BY COALESCE(sort_order, id), id";
         List<DictionaryItem> items = new ArrayList<>();
         try (Connection connection = databaseManager.getConnection();
              PreparedStatement statement = connection.prepareStatement(sql)) {
-            statement.setString(1, type);
-            statement.setObject(2, parentItemId);
-            statement.setObject(3, parentItemId);
+            if (parameter instanceof Collection<?> parameters) {
+                int index = 1;
+                for (Object value : parameters) statement.setObject(index++, value);
+            } else if (parameter != null) {
+                statement.setObject(1, parameter);
+            }
             try (ResultSet resultSet = statement.executeQuery()) {
-                while (resultSet.next()) {
-                    items.add(mapItem(resultSet));
-                }
+                while (resultSet.next()) items.add(mapItem(resultSet));
             }
         }
         return items;
     }
 
-    public DictionaryItem saveItem(String type, DictionaryItem item, String changedBy) throws SQLException {
+    private List<String> codesForType(String type) {
+        return switch (type) {
+            case TYPE_LIGHT -> HOUSEHOLD_LIGHT_CODES;
+            case TYPE_DONATION_LIGHT -> DONATION_LIGHT_CODES;
+            case TYPE_DONATION_GHOST -> DONATION_GHOST_CODES;
+            default -> List.of();
+        };
+    }
+
+    public DictionaryItem saveItem(DictionaryItem item, String changedBy) throws SQLException {
         createTable();
-        int categoryId = findCategoryIdByType(type);
         String sql = """
-                INSERT INTO dictionary_items (category_id, parent_item_id, code, name, description, amount, direction, default_amount, enabled, sort_order, created_by, updated_by, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+                INSERT INTO dictionary_items (category_id, parent_item_id, code, name, description, amount, direction, default_amount, enabled, sort_order, created_by, updated_by, updated_at, item_type)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, ?)
                 """;
         try (Connection connection = databaseManager.getConnection();
              PreparedStatement statement = connection.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
-            statement.setInt(1, categoryId);
+            statement.setObject(1, null);
             statement.setObject(2, item.getParentItemId());
             statement.setString(3, item.getCode());
             statement.setString(4, item.getName());
@@ -212,6 +211,7 @@ public class SQLiteDictionaryRepository {
             statement.setObject(10, item.getSortOrder());
             statement.setString(11, changedBy);
             statement.setString(12, changedBy);
+            statement.setString(13, item.getItemType());
             statement.executeUpdate();
             try (ResultSet keys = statement.getGeneratedKeys()) {
                 if (keys.next()) {
@@ -228,7 +228,7 @@ public class SQLiteDictionaryRepository {
         DictionaryItem before = findItemById(item.getId());
         String sql = """
                 UPDATE dictionary_items
-                SET parent_item_id = ?, code = ?, name = ?, description = ?, amount = ?, direction = ?, default_amount = ?, enabled = ?, sort_order = ?, updated_by = ?, updated_at = CURRENT_TIMESTAMP
+                SET parent_item_id = ?, code = ?, name = ?, description = ?, amount = ?, direction = ?, default_amount = ?, enabled = ?, sort_order = ?, updated_by = ?, updated_at = CURRENT_TIMESTAMP, item_type = ?
                 WHERE id = ?
                 """;
         boolean updated;
@@ -244,7 +244,8 @@ public class SQLiteDictionaryRepository {
             statement.setInt(8, item.isEnabled() ? 1 : 0);
             statement.setObject(9, item.getSortOrder());
             statement.setString(10, changedBy);
-            statement.setObject(11, item.getId());
+            statement.setString(11, item.getItemType());
+            statement.setObject(12, item.getId());
             updated = statement.executeUpdate() > 0;
         }
         if (updated) {
@@ -259,9 +260,8 @@ public class SQLiteDictionaryRepository {
         }
         createTable();
         String sql = """
-                SELECT i.id, c.code AS category_code, i.parent_item_id, i.code, i.name, i.description, i.amount, i.direction, i.default_amount, i.enabled, i.sort_order
+                SELECT i.id, NULL AS category_code, i.parent_item_id, i.code, i.name, i.description, i.amount, i.direction, i.default_amount, i.enabled, i.sort_order, i.item_type
                 FROM dictionary_items i
-                JOIN dictionary_categories c ON c.id = i.category_id
                 WHERE i.id = ?
                 """;
         try (Connection connection = databaseManager.getConnection();
@@ -280,157 +280,6 @@ public class SQLiteDictionaryRepository {
         return new LightType(item.getId(), item.getCode(), item.getName(), item.isEnabled(), item.getSortOrder());
     }
 
-    private void seedCategory(String code, String name, String type, int sortOrder) throws SQLException {
-        String sql = """
-                INSERT OR IGNORE INTO dictionary_categories (code, name, type, enabled, sort_order, created_by, updated_by, updated_at)
-                VALUES (?, ?, ?, 1, ?, 'system', 'system', CURRENT_TIMESTAMP)
-                """;
-        try (Connection connection = databaseManager.getConnection();
-             PreparedStatement statement = connection.prepareStatement(sql)) {
-            statement.setString(1, code);
-            statement.setString(2, name);
-            statement.setString(3, type);
-            statement.setInt(4, sortOrder);
-            statement.executeUpdate();
-        }
-    }
-
-    private void migrateLightTypes() throws SQLException {
-        if (!tableExists("light_types")) {
-            seedDefaultLightItems();
-            return;
-        }
-        int categoryId = findCategoryIdByType(TYPE_LIGHT);
-        String sql = """
-                INSERT OR IGNORE INTO dictionary_items
-                    (id, category_id, code, name, amount, direction, default_amount, enabled, sort_order, source_table, source_id, created_by, updated_by, updated_at)
-                SELECT id + ?, ?, code, name, 0, '+', 0, enabled, sort_order, 'light_types', id, 'system', 'system', CURRENT_TIMESTAMP
-                FROM light_types
-                """;
-        try (Connection connection = databaseManager.getConnection();
-             PreparedStatement statement = connection.prepareStatement(sql)) {
-            statement.setInt(1, LIGHT_ID_OFFSET);
-            statement.setInt(2, categoryId);
-            statement.executeUpdate();
-        }
-        if (tableExists("household_light_records")) {
-            try (Connection connection = databaseManager.getConnection();
-                 Statement statement = connection.createStatement()) {
-                statement.execute("UPDATE household_light_records SET light_type_id = light_type_id + " + LIGHT_ID_OFFSET + " WHERE light_type_id < " + LIGHT_ID_OFFSET);
-            }
-        }
-        seedDefaultLightItems();
-        dropTable("light_types");
-    }
-
-    private void migrateDonationCategories() throws SQLException {
-        if (!tableExists("donation_category")) {
-            return;
-        }
-        int categoryId = findCategoryIdByType(TYPE_DONATION_LIGHT);
-        String sql = """
-                INSERT OR IGNORE INTO dictionary_items
-                    (id, category_id, code, name, description, amount, direction, default_amount, enabled, sort_order, source_table, source_id, created_by, updated_by, updated_at)
-                SELECT id, ?, code, name, remark, amount, '+', amount, is_enabled, sort, 'donation_category', id, 'system', 'system', CURRENT_TIMESTAMP
-                FROM donation_category
-                """;
-        try (Connection connection = databaseManager.getConnection();
-             PreparedStatement statement = connection.prepareStatement(sql)) {
-            statement.setInt(1, categoryId);
-            statement.executeUpdate();
-        }
-        dropTable("donation_category");
-    }
-
-    private void seedDefaultLightItems() throws SQLException {
-        if (hasItems(TYPE_LIGHT)) {
-            return;
-        }
-        int categoryId = findCategoryIdByType(TYPE_LIGHT);
-        String sql = """
-                INSERT OR IGNORE INTO dictionary_items
-                    (id, category_id, code, name, amount, direction, default_amount, enabled, sort_order, source_table, source_id, created_by, updated_by, updated_at)
-                VALUES (?, ?, ?, ?, 0, '+', 0, 1, ?, 'default', ?, 'system', 'system', CURRENT_TIMESTAMP)
-                """;
-        String[] names = {"安太歲", "光明燈", "虎爺燈", "媽祖燈", "媽祖內殿燈", "宮燈", "註生內殿燈", "福德內殿燈", "三界公燈"};
-        try (Connection connection = databaseManager.getConnection();
-             PreparedStatement statement = connection.prepareStatement(sql)) {
-            for (int i = 0; i < names.length; i++) {
-                int sourceId = i + 1;
-                statement.setInt(1, LIGHT_ID_OFFSET + sourceId);
-                statement.setInt(2, categoryId);
-                statement.setString(3, String.valueOf(sourceId));
-                statement.setString(4, names[i]);
-                statement.setInt(5, sourceId);
-                statement.setInt(6, sourceId);
-                statement.addBatch();
-            }
-            statement.executeBatch();
-        }
-    }
-
-    private boolean hasItems(String type) throws SQLException {
-        String sql = """
-                SELECT COUNT(1)
-                FROM dictionary_items i
-                JOIN dictionary_categories c ON c.id = i.category_id
-                WHERE c.type = ?
-                """;
-        try (Connection connection = databaseManager.getConnection();
-             PreparedStatement statement = connection.prepareStatement(sql)) {
-            statement.setString(1, type);
-            try (ResultSet resultSet = statement.executeQuery()) {
-                return resultSet.next() && resultSet.getInt(1) > 0;
-            }
-        }
-    }
-
-    private void seedDefaultReasonItems() throws SQLException {
-        seedDefaultItems(TYPE_DELETE_REASON, new String[]{"類別做錯", "金額做錯", "姓名做錯", "日期做錯", "地址做錯", "分別做錯"});
-        seedDefaultItems(TYPE_SUPPLEMENT_REASON, new String[]{"正本遺失", "資料異動"});
-    }
-
-    private void seedDefaultItems(String type, String[] names) throws SQLException {
-        if (hasItems(type)) {
-            return;
-        }
-        for (int i = 0; i < names.length; i++) {
-            DictionaryItem item = new DictionaryItem();
-            item.setCode(String.format("%02d", i + 1));
-            item.setName(names[i]);
-            item.setDirection("+");
-            item.setDefaultAmount(0);
-            item.setEnabled(true);
-            item.setSortOrder(i + 1);
-            saveItem(type, item, "system");
-        }
-    }
-
-    private int findCategoryIdByType(String type) throws SQLException {
-        String sql = "SELECT id FROM dictionary_categories WHERE type = ?";
-        try (Connection connection = databaseManager.getConnection();
-             PreparedStatement statement = connection.prepareStatement(sql)) {
-            statement.setString(1, type);
-            try (ResultSet resultSet = statement.executeQuery()) {
-                if (resultSet.next()) {
-                    return resultSet.getInt("id");
-                }
-            }
-        }
-        throw new SQLException("Dictionary category not found: " + type);
-    }
-
-    private boolean tableExists(String tableName) throws SQLException {
-        String sql = "SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?";
-        try (Connection connection = databaseManager.getConnection();
-             PreparedStatement statement = connection.prepareStatement(sql)) {
-            statement.setString(1, tableName);
-            try (ResultSet resultSet = statement.executeQuery()) {
-                return resultSet.next();
-            }
-        }
-    }
-
     private void addColumnIfMissing(Connection connection, String tableName, String columnName, String columnDefinition) throws SQLException {
         try (PreparedStatement statement = connection.prepareStatement("PRAGMA table_info(" + tableName + ")");
              ResultSet resultSet = statement.executeQuery()) {
@@ -442,13 +291,6 @@ public class SQLiteDictionaryRepository {
         }
         try (Statement statement = connection.createStatement()) {
             statement.execute("ALTER TABLE " + tableName + " ADD COLUMN " + columnName + " " + columnDefinition);
-        }
-    }
-
-    private void dropTable(String tableName) throws SQLException {
-        try (Connection connection = databaseManager.getConnection();
-             Statement statement = connection.createStatement()) {
-            statement.execute("DROP TABLE IF EXISTS " + tableName);
         }
     }
 
@@ -481,7 +323,8 @@ public class SQLiteDictionaryRepository {
                 (Integer) resultSet.getObject("default_amount"),
                 resultSet.getInt("enabled") == 1,
                 (Integer) resultSet.getObject("sort_order"),
-                resultSet.getObject("parent_item_id") == null ? null : resultSet.getInt("parent_item_id")
+                resultSet.getObject("parent_item_id") == null ? null : resultSet.getInt("parent_item_id"),
+                resultSet.getString("item_type")
         );
     }
 }

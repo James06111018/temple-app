@@ -39,8 +39,10 @@ public class PostgresRemoteSyncGateway implements RemoteSyncGateway {
         try (Connection remote = openConnection(); Connection local = databaseManager.getConnection()) {
             local.setAutoCommit(false);
             try {
-                copyTable(remote, local, "dictionary_categories", "id, code, name, type, enabled, sort_order, created_by, created_at, updated_by, updated_at");
-                copyTable(remote, local, "dictionary_items", "id, category_id, parent_item_id, code, name, description, amount, direction, default_amount, enabled, sort_order, source_table, source_id, created_by, created_at, updated_by, updated_at");
+                try (Statement statement = local.createStatement()) {
+                    statement.executeUpdate("DELETE FROM dictionary_items");
+                }
+                copyTable(remote, local, "dictionary_items", "id, parent_item_id, code, name, description, amount, direction, default_amount, enabled, sort_order, source_table, source_id, created_by, created_at, updated_by, updated_at, item_type");
                 copyTable(remote, local, "system_settings", "id, setting_group, setting_key, setting_value, updated_by, updated_at");
                 local.commit();
             } catch (SQLException ex) {

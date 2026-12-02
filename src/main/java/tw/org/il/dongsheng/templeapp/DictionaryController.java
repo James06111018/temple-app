@@ -27,16 +27,26 @@ import java.util.List;
 import java.util.Optional;
 
 public class DictionaryController {
-    @FXML private ComboBox<TypeOption> paymentTypeBox;
-
-    @FXML private TableView<DictionaryItem> categoryTable, summaryTable, deleteReasonTable, supplementReasonTable;
-    @FXML private TableColumn<DictionaryItem, String> categoryTypeColumn, categoryCodeColumn,
-            categoryNameColumn, categoryDirectionColumn, categoryDefaultAmountColumn,
-            categoryEnabledColumn, categorySortColumn;
-    @FXML private TableColumn<DictionaryItem, String> summaryCodeColumn, summaryNameColumn,
-            summaryDescriptionColumn;
-    @FXML private TableColumn<DictionaryItem, String> deleteReasonCodeColumn, deleteReasonNameColumn;
-    @FXML private TableColumn<DictionaryItem, String> supplementReasonCodeColumn, supplementReasonNameColumn;
+    @FXML private TableView<DictionaryItem> categoryTable;
+    @FXML private TableView<DictionaryItem> summaryTable;
+    @FXML private TableView<DictionaryItem> deleteReasonTable;
+    @FXML private TableView<DictionaryItem> supplementReasonTable;
+    @FXML private TableColumn<DictionaryItem, String> categoryCodeColumn;
+    @FXML private TableColumn<DictionaryItem, String> categoryNameColumn;
+    @FXML private TableColumn<DictionaryItem, String> categoryDirectionColumn;
+    @FXML private TableColumn<DictionaryItem, String> categoryDefaultAmountColumn;
+    @FXML private TableColumn<DictionaryItem, String> categoryEnabledColumn;
+    @FXML private TableColumn<DictionaryItem, String> categorySortColumn;
+    @FXML private TableColumn<DictionaryItem, String> summaryCodeColumn;
+    @FXML private TableColumn<DictionaryItem, String> summaryNameColumn;
+    @FXML private TableColumn<DictionaryItem, String> summaryDescriptionColumn;
+    @FXML private TableColumn<DictionaryItem, String> summarySortColumn;
+    @FXML private TableColumn<DictionaryItem, String> deleteReasonCodeColumn;
+    @FXML private TableColumn<DictionaryItem, String> deleteReasonNameColumn;
+    @FXML private TableColumn<DictionaryItem, String> deleteReasonSortColumn;
+    @FXML private TableColumn<DictionaryItem, String> supplementReasonCodeColumn;
+    @FXML private TableColumn<DictionaryItem, String> supplementReasonNameColumn;
+    @FXML private TableColumn<DictionaryItem, String> supplementReasonSortColumn;
 
     private SQLiteDictionaryRepository repository;
 
@@ -44,150 +54,152 @@ public class DictionaryController {
     public void initialize() {
         repository = new SQLiteDictionaryRepository(SQLiteDatabaseManager.getInstance());
         try {
-            repository.migrateFromLegacy();
+            repository.createTable();
         } catch (SQLException e) {
             throw new RuntimeException(e);
         }
 
-        paymentTypeBox.setItems(FXCollections.observableArrayList(
-                new TypeOption("", ""),
-                new TypeOption(SQLiteDictionaryRepository.TYPE_LIGHT, "燈別"),
-                new TypeOption(SQLiteDictionaryRepository.TYPE_DONATION_LIGHT, "信眾點燈"),
-                new TypeOption(SQLiteDictionaryRepository.TYPE_DONATION_GHOST, "中元普渡")
-        ));
-        paymentTypeBox.getSelectionModel().selectFirst();
-
         setupColumns();
-        paymentTypeBox.valueProperty().addListener((obs, oldVal, newVal) -> reloadCategories());
-
+        categoryTable.getSelectionModel().selectedItemProperty().addListener(
+                (observable, previous, selected) -> reloadSummaries()
+        );
         reloadAll();
     }
 
     private void setupColumns() {
-        categoryTypeColumn.setCellValueFactory(data -> text(categoryTypeLabel(data.getValue())));
         categoryCodeColumn.setCellValueFactory(data -> text(data.getValue().getCode()));
         categoryNameColumn.setCellValueFactory(data -> text(data.getValue().getName()));
         categoryDirectionColumn.setCellValueFactory(data -> text(data.getValue().getDirection()));
-        categoryDefaultAmountColumn.setCellValueFactory(data -> text(data.getValue().getDefaultAmount() == null ? "" : String.valueOf(data.getValue().getDefaultAmount())));
+        categoryDefaultAmountColumn.setCellValueFactory(data -> text(amountText(data.getValue())));
         categoryEnabledColumn.setCellValueFactory(data -> text(data.getValue().isEnabled() ? "V" : ""));
-        categorySortColumn.setCellValueFactory(data -> text(data.getValue().getSortOrder() == null ? "" : String.valueOf(data.getValue().getSortOrder())));
+        categorySortColumn.setCellValueFactory(data -> text(sortText(data.getValue())));
         summaryCodeColumn.setCellValueFactory(data -> text(data.getValue().getCode()));
         summaryNameColumn.setCellValueFactory(data -> text(data.getValue().getName()));
         summaryDescriptionColumn.setCellValueFactory(data -> text(data.getValue().getDescription()));
+        summarySortColumn.setCellValueFactory(data -> text(sortText(data.getValue())));
         deleteReasonCodeColumn.setCellValueFactory(data -> text(data.getValue().getCode()));
         deleteReasonNameColumn.setCellValueFactory(data -> text(data.getValue().getName()));
+        deleteReasonSortColumn.setCellValueFactory(data -> text(sortText(data.getValue())));
         supplementReasonCodeColumn.setCellValueFactory(data -> text(data.getValue().getCode()));
         supplementReasonNameColumn.setCellValueFactory(data -> text(data.getValue().getName()));
+        supplementReasonSortColumn.setCellValueFactory(data -> text(sortText(data.getValue())));
     }
 
     private SimpleStringProperty text(String value) {
         return new SimpleStringProperty(value == null ? "" : value);
     }
 
+    private String amountText(DictionaryItem item) {
+        Integer amount = item.getDefaultAmount() == null ? item.getAmount() : item.getDefaultAmount();
+        return amount == null ? "" : String.valueOf(amount);
+    }
+
+    private String sortText(DictionaryItem item) {
+        return item.getSortOrder() == null ? "" : String.valueOf(item.getSortOrder());
+    }
+
     @FXML
     private void onNewCategory() {
-        TypeOption type = paymentTypeBox.getValue();
-        if (type == null || type.value().isBlank()) {
-            AlertDialog.showInfo("詞彙設定", "新增前請先選擇類型");
-            return;
-        }
-        editItem(dialogTitle(type.value()), type.value(), null, null, usesPaymentFields(type.value()));
+        editItem("新增類別", null, null, "DONATION");
     }
 
     @FXML
     private void onEditCategory() {
         DictionaryItem selected = categoryTable.getSelectionModel().getSelectedItem();
         if (selected == null) {
-            AlertDialog.showInfo("詞彙設定", "請先選擇款項類別");
+            AlertDialog.showInfo("詞彙設定", "請先選擇類別");
             return;
         }
-        String type = typeByCategoryCode(selected.getCategoryCode());
-        editItem(dialogTitle(type), type, null, selected, usesPaymentFields(type));
+        editItem("修改類別", null, selected, "DONATION");
     }
 
     @FXML
     private void onNewSummary() {
-        editItem("摘要", SQLiteDictionaryRepository.TYPE_DONATION_SUMMARY, null, null, false);
+        DictionaryItem category = categoryTable.getSelectionModel().getSelectedItem();
+        if (category == null) {
+            AlertDialog.showInfo("詞彙設定", "請先選擇所屬類別");
+            return;
+        }
+        editItem("新增款項摘要", category.getId(), null, "DONATION");
     }
 
     @FXML
     private void onEditSummary() {
         DictionaryItem selected = summaryTable.getSelectionModel().getSelectedItem();
         if (selected == null) {
-            AlertDialog.showInfo("詞彙設定", "請先選擇摘要");
+            AlertDialog.showInfo("詞彙設定", "請先選擇款項摘要");
             return;
         }
-        editItem("摘要", SQLiteDictionaryRepository.TYPE_DONATION_SUMMARY, null, selected, false);
+        editItem("修改款項摘要", selected.getParentItemId(), selected, "DONATION");
     }
 
     @FXML
     private void onNewDeleteReason() {
-        editItem("刪除原因", SQLiteDictionaryRepository.TYPE_DELETE_REASON, null, null, false);
+        editItem("新增刪除原因", null, null, "DELETE_REASON");
     }
 
     @FXML
     private void onEditDeleteReason() {
-        DictionaryItem selected = deleteReasonTable.getSelectionModel().getSelectedItem();
-        if (selected == null) {
-            AlertDialog.showInfo("詞彙設定", "請先選擇刪除原因");
-            return;
-        }
-        editItem("刪除原因", SQLiteDictionaryRepository.TYPE_DELETE_REASON, null, selected, false);
+        editReason("刪除原因", deleteReasonTable.getSelectionModel().getSelectedItem(), "DELETE_REASON");
     }
 
     @FXML
     private void onNewSupplementReason() {
-        editItem("補據原因", SQLiteDictionaryRepository.TYPE_SUPPLEMENT_REASON, null, null, false);
+        editItem("新增補據原因", null, null, "SUPPLEMENT_REASON");
     }
 
     @FXML
     private void onEditSupplementReason() {
-        DictionaryItem selected = supplementReasonTable.getSelectionModel().getSelectedItem();
-        if (selected == null) {
-            AlertDialog.showInfo("詞彙設定", "請先選擇補據原因");
-            return;
-        }
-        editItem("補據原因", SQLiteDictionaryRepository.TYPE_SUPPLEMENT_REASON, null, selected, false);
+        editReason("補據原因", supplementReasonTable.getSelectionModel().getSelectedItem(), "SUPPLEMENT_REASON");
     }
 
-    private void editItem(String title, String type, Integer parentItemId, DictionaryItem item, boolean usesPaymentFields) {
-        Optional<DictionaryItem> result = showItemDialog(title, item, usesPaymentFields);
+    private void editReason(String rootName, DictionaryItem item, String itemType) {
+        if (item == null) {
+            AlertDialog.showInfo("詞彙設定", "請先選擇" + rootName);
+            return;
+        }
+        editItem("修改" + rootName, item.getParentItemId(), item, itemType);
+    }
+
+    private void editItem(String title, Integer parentItemId, DictionaryItem item, String itemType) {
+        Optional<DictionaryItem> result = showItemDialog(title, item, itemType, parentItemId);
         if (result.isEmpty()) {
             return;
         }
 
         DictionaryItem edited = result.get();
         edited.setParentItemId(parentItemId);
-
+        edited.setItemType(itemType);
         try {
             if (edited.getId() == null) {
-                repository.saveItem(type, edited, AuthSession.getCurrentOperatorName());
+                repository.saveItem(edited, AuthSession.getCurrentOperatorName());
             } else {
                 repository.updateItem(edited, AuthSession.getCurrentOperatorName());
             }
             reloadAll();
-            selectEditedItem(type, edited.getId(), parentItemId);
+            selectEditedItem(edited.getId(), parentItemId, itemType);
             AlertDialog.showInfo("詞彙設定", "儲存成功");
         } catch (SQLException e) {
             throw new RuntimeException(e);
         }
     }
 
-    private Optional<DictionaryItem> showItemDialog(String title, DictionaryItem item, boolean usesPaymentFields) {
+    private Optional<DictionaryItem> showItemDialog(String title, DictionaryItem item, String itemType, Integer parentItemId) {
         Dialog<DictionaryItem> dialog = new Dialog<>();
         dialog.setTitle(title);
         dialog.getDialogPane().getButtonTypes().addAll(ButtonType.OK, ButtonType.CANCEL);
 
         Window window = categoryTable.getScene() == null ? null : categoryTable.getScene().getWindow();
-        if (window != null) {
-            dialog.initOwner(window);
-        }
+        if (window != null) dialog.initOwner(window);
 
+        boolean categoryItem = "DONATION".equals(itemType) && parentItemId == null;
         TextField codeField = new TextField(item == null ? "" : safe(item.getCode()));
         TextField nameField = new TextField(item == null ? "" : safe(item.getName()));
         ComboBox<String> directionBox = new ComboBox<>(FXCollections.observableArrayList("+", "-"));
         directionBox.setValue(item == null || Util.isBlank(item.getDirection()) ? "+" : item.getDirection());
-        TextField amountField = new TextField(item == null || item.getDefaultAmount() == null ? "" : String.valueOf(item.getDefaultAmount()));
+        TextField amountField = new TextField(item == null || item.getDefaultAmount() == null
+                ? item == null || item.getAmount() == null ? "" : String.valueOf(item.getAmount())
+                : String.valueOf(item.getDefaultAmount()));
         TextField sortField = new TextField(item == null || item.getSortOrder() == null ? "" : String.valueOf(item.getSortOrder()));
         CheckBox enabledBox = new CheckBox();
         enabledBox.setSelected(item == null || item.isEnabled());
@@ -198,43 +210,41 @@ public class DictionaryController {
         form.setPadding(new Insets(12));
         form.setHgap(8);
         form.setVgap(8);
-        boolean light = title.contains("燈種");
-        form.addRow(0, new Label(light ? "代碼" : usesPaymentFields ? "分類" : "編號"), codeField);
-        form.addRow(1, new Label(light ? "燈種名稱" : usesPaymentFields ? "款項名稱" : "內容"), nameField);
-        if (usesPaymentFields) {
-            form.addRow(2, new Label("收(+)付(-)"), directionBox);
-            form.addRow(3, new Label("預設金額"), amountField);
+        form.addRow(0, new Label(categoryItem ? "代碼" : "編號"), codeField);
+        form.addRow(1, new Label("名稱"), nameField);
+        int row = 2;
+        if (categoryItem) {
+            form.addRow(row++, new Label("收(+)付(-)"), directionBox);
+            form.addRow(row++, new Label("預設金額"), amountField);
         }
-        form.addRow(usesPaymentFields ? 4 : 2, new Label("排序"), sortField);
-        form.addRow(usesPaymentFields ? 5 : 3, new Label(light ? "顯示" : "啟用"), enabledBox);
-        form.addRow(usesPaymentFields ? 6 : 4, new Label("說明"), descriptionField);
+        form.addRow(row++, new Label("排序"), sortField);
+        form.addRow(row++, new Label("啟用"), enabledBox);
+        form.addRow(row, new Label("說明"), descriptionField);
         dialog.getDialogPane().setContent(form);
 
         Node okButton = dialog.getDialogPane().lookupButton(ButtonType.OK);
         okButton.addEventFilter(javafx.event.ActionEvent.ACTION, event -> {
             if (Util.isBlank(nameField.getText())) {
-                AlertDialog.showWarning("詞彙設定", "請輸入內容");
+                AlertDialog.showWarning("詞彙設定", "請輸入名稱");
                 event.consume();
             }
         });
-
         dialog.setResultConverter(button -> {
-            if (button != ButtonType.OK) {
-                return null;
-            }
+            if (button != ButtonType.OK) return null;
             DictionaryItem edited = item == null ? new DictionaryItem() : item;
-            edited.setCode(codeField.getText());
-            edited.setName(nameField.getText());
-            Integer defaultAmount = usesPaymentFields ? Util.parseInteger(amountField.getText()) : 0;
-            edited.setDirection(usesPaymentFields ? directionBox.getValue() : "+");
-            edited.setAmount(defaultAmount);
-            edited.setDefaultAmount(defaultAmount);
+            edited.setCode(codeField.getText() == null ? null : codeField.getText().trim());
+            edited.setName(nameField.getText().trim());
+            if (categoryItem) {
+                Integer amount = Util.parseInteger(amountField.getText());
+                edited.setDirection(directionBox.getValue());
+                edited.setAmount(amount);
+                edited.setDefaultAmount(amount);
+            }
             edited.setSortOrder(Util.parseInteger(sortField.getText()));
             edited.setEnabled(enabledBox.isSelected());
             edited.setDescription(descriptionField.getText());
             return edited;
         });
-
         return dialog.showAndWait();
     }
 
@@ -244,139 +254,64 @@ public class DictionaryController {
 
     private void reloadAll() {
         reloadCategories();
-        reloadSummaries();
         reloadReasons();
     }
 
     private void reloadCategories() {
-        TypeOption type = paymentTypeBox.getValue();
-        updateCategoryColumns(type == null ? "" : type.value());
-        if (type == null) {
-            categoryTable.getItems().clear();
-            return;
-        }
         try {
-            categoryTable.setItems(FXCollections.observableArrayList(findCategoryItems(type.value())));
-            if (!categoryTable.getItems().isEmpty()) {
+            Integer selectedId = categoryTable.getSelectionModel().getSelectedItem() == null
+                    ? null : categoryTable.getSelectionModel().getSelectedItem().getId();
+            categoryTable.setItems(FXCollections.observableArrayList(repository.findRootsByType("DONATION")));
+            if (selectedId != null) selectById(categoryTable, selectedId);
+            if (categoryTable.getSelectionModel().getSelectedItem() == null && !categoryTable.getItems().isEmpty()) {
                 categoryTable.getSelectionModel().selectFirst();
             }
+            reloadSummaries();
         } catch (SQLException e) {
             throw new RuntimeException(e);
         }
-    }
-
-    private void updateCategoryColumns(String type) {
-        boolean lightOnly = SQLiteDictionaryRepository.TYPE_LIGHT.equals(type);
-        boolean paymentOnly = usesPaymentFields(type);
-        categoryCodeColumn.setText(lightOnly ? "代碼" : "分類");
-        categoryNameColumn.setText(lightOnly ? "燈種名稱" : "款項名稱");
-        categoryDirectionColumn.setVisible(paymentOnly || type.isBlank());
-        categoryDefaultAmountColumn.setVisible(paymentOnly || type.isBlank());
-        categoryEnabledColumn.setVisible(lightOnly);
-        categorySortColumn.setVisible(lightOnly);
-    }
-
-    private List<DictionaryItem> findCategoryItems(String type) throws SQLException {
-        if (!type.isBlank()) {
-            return repository.findItemsByType(type);
-        }
-        return repository.findAllItems().stream()
-                .filter(item -> isCategoryType(typeByCategoryCode(item.getCategoryCode())))
-                .toList();
     }
 
     private void reloadSummaries() {
+        DictionaryItem selected = categoryTable.getSelectionModel().getSelectedItem();
+        if (selected == null) {
+            summaryTable.getItems().clear();
+            return;
+        }
         try {
-            summaryTable.setItems(FXCollections.observableArrayList(
-                    repository.findItemsByType(SQLiteDictionaryRepository.TYPE_DONATION_SUMMARY)
-            ));
+            summaryTable.setItems(FXCollections.observableArrayList(repository.findChildrenByType("DONATION", selected.getId())));
         } catch (SQLException e) {
             throw new RuntimeException(e);
         }
-    }
-
-    private String categoryTypeLabel(DictionaryItem category) {
-        if (category == null) {
-            return "";
-        }
-        return switch (typeByCategoryCode(category.getCategoryCode())) {
-            case SQLiteDictionaryRepository.TYPE_LIGHT -> "燈別";
-            case SQLiteDictionaryRepository.TYPE_DONATION_LIGHT -> "信眾點燈";
-            case SQLiteDictionaryRepository.TYPE_DONATION_GHOST -> "中元普渡";
-            default -> "";
-        };
     }
 
     private void reloadReasons() {
         try {
-            deleteReasonTable.setItems(FXCollections.observableArrayList(repository.findItemsByType(SQLiteDictionaryRepository.TYPE_DELETE_REASON)));
-            supplementReasonTable.setItems(FXCollections.observableArrayList(repository.findItemsByType(SQLiteDictionaryRepository.TYPE_SUPPLEMENT_REASON)));
+            deleteReasonTable.setItems(FXCollections.observableArrayList(repository.findItemsByItemType("DELETE_REASON")));
+            supplementReasonTable.setItems(FXCollections.observableArrayList(repository.findItemsByItemType("SUPPLEMENT_REASON")));
         } catch (SQLException e) {
             throw new RuntimeException(e);
         }
     }
 
-    private void selectEditedItem(String type, Integer id, Integer parentItemId) {
-        if (id == null) {
+    private void selectEditedItem(Integer id, Integer parentItemId, String itemType) {
+        if (id == null) return;
+        if ("DONATION".equals(itemType) && parentItemId == null) {
+            selectById(categoryTable, id);
             return;
         }
-        TypeOption selectedType = paymentTypeBox.getValue();
-        if ((selectedType != null && selectedType.value().isBlank() && isCategoryType(type))
-                || (selectedType != null && type.equals(selectedType.value()))) {
-            selectById(categoryTable, id);
-        } else if (type.equals(SQLiteDictionaryRepository.TYPE_DONATION_SUMMARY)) {
-            selectById(summaryTable, id);
-        } else if (type.equals(SQLiteDictionaryRepository.TYPE_DELETE_REASON)) {
-            selectById(deleteReasonTable, id);
-        } else if (type.equals(SQLiteDictionaryRepository.TYPE_SUPPLEMENT_REASON)) {
-            selectById(supplementReasonTable, id);
-        }
+        if ("DONATION".equals(itemType)) selectById(summaryTable, id);
+        else if ("DELETE_REASON".equals(itemType)) selectById(deleteReasonTable, id);
+        else if ("SUPPLEMENT_REASON".equals(itemType)) selectById(supplementReasonTable, id);
     }
 
-    private void selectById(TableView<DictionaryItem> table, Integer id) {
-        table.getItems().stream()
+    private boolean selectById(TableView<DictionaryItem> table, Integer id) {
+        return table.getItems().stream()
                 .filter(item -> id.equals(item.getId()))
                 .findFirst()
-                .ifPresent(item -> table.getSelectionModel().select(item));
-    }
-
-    private boolean isCategoryType(String type) {
-        return SQLiteDictionaryRepository.TYPE_LIGHT.equals(type)
-                || SQLiteDictionaryRepository.TYPE_DONATION_LIGHT.equals(type)
-                || SQLiteDictionaryRepository.TYPE_DONATION_GHOST.equals(type);
-    }
-
-    private boolean includeAmount(String type) {
-        return SQLiteDictionaryRepository.TYPE_DONATION_LIGHT.equals(type)
-                || SQLiteDictionaryRepository.TYPE_DONATION_GHOST.equals(type);
-    }
-
-    private boolean usesPaymentFields(String type) {
-        return SQLiteDictionaryRepository.TYPE_LIGHT.equals(type) || includeAmount(type);
-    }
-
-    private String dialogTitle(String type) {
-        return switch (type) {
-            case SQLiteDictionaryRepository.TYPE_LIGHT -> "燈種管理";
-            case SQLiteDictionaryRepository.TYPE_DONATION_LIGHT -> "信眾點燈款項類別";
-            case SQLiteDictionaryRepository.TYPE_DONATION_GHOST -> "中元普渡款項類別";
-            default -> "款項類別";
-        };
-    }
-
-    private String typeByCategoryCode(String categoryCode) {
-        return switch (categoryCode) {
-            case "LIGHT" -> SQLiteDictionaryRepository.TYPE_LIGHT;
-            case "DONATION_LIGHT" -> SQLiteDictionaryRepository.TYPE_DONATION_LIGHT;
-            case "DONATION_GHOST" -> SQLiteDictionaryRepository.TYPE_DONATION_GHOST;
-            default -> "";
-        };
-    }
-
-    private record TypeOption(String value, String label) {
-        @Override
-        public String toString() {
-            return label;
-        }
+                .map(item -> {
+                    table.getSelectionModel().select(item);
+                    return true;
+                }).orElse(false);
     }
 }

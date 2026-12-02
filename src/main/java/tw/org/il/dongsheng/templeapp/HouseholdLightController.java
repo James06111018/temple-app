@@ -45,6 +45,10 @@ import static tw.org.il.dongsheng.templeapp.util.Util.currentRocDate;
 import static tw.org.il.dongsheng.templeapp.util.Util.parseDate;
 
 public class HouseholdLightController {
+    private static final String BRIGHT_LIGHT_NAME = "光明燈";
+    private static final int BRIGHT_LIGHT_PRICE = 300;
+    private static final int BRIGHT_LIGHT_PAID_MEMBER_LIMIT = 4;
+
     @FXML private ComboBox<String> collectorBox;
     @FXML private TableView<HouseholdLightRow> householdTable;
     @FXML private PaginationBar householdPageBar;
@@ -63,12 +67,16 @@ public class HouseholdLightController {
     private List<LightMember> currentMembers = new ArrayList<>();
     private Map<String, HouseholdLightRecord> currentRecordMap = new LinkedHashMap<>();
     private int rocYear;
+    private boolean brightLightAmountApplied;
 
     @FXML
     public void initialize() {
         householdTable.setEditable(true);
         householdPageBar.setTotalCount(0);
         householdPageBar.setOnAction(() -> selectTableRow(householdPageBar.getCurrentIndex()));
+        householdTable.getSelectionModel().selectedItemProperty().addListener(
+                (observable, previous, selected) -> updateIncenseAmountForSelection()
+        );
         try {
             supplementRepository.createTable();
         } catch (SQLException e) {
@@ -115,6 +123,14 @@ public class HouseholdLightController {
                             .map(member -> new HouseholdLightRow(member, lightTypes, currentRecordMap, rocYear))
                             .toList()
             ));
+            for (HouseholdLightRow row : householdTable.getItems()) {
+                lightTypes.stream()
+                        .filter(this::isBrightLight)
+                        .findFirst()
+                        .ifPresent(brightLight -> row.lightProperty(brightLight.getId()).addListener(
+                                (observable, previous, selected) -> updateIncenseAmountForSelection()
+                        ));
+            }
             householdPageBar.setTotalCount(householdTable.getItems().size());
             selectTableRow(0);
         } catch (SQLException e) {
@@ -218,8 +234,11 @@ public class HouseholdLightController {
             return;
         }
 
-        Integer incenseAmount = Util.parseInteger(incenseAmountField.getText());
-        if (incenseAmount == null || incenseAmount <= 0) {
+        boolean selectedBrightLight = selectedLights.stream().anyMatch(light -> isBrightLight(light.lightType()));
+        Integer incenseAmount = selectedBrightLight
+                ? calculateBrightLightCharge(selectedRow)
+                : Util.parseInteger(incenseAmountField.getText());
+        if (incenseAmount == null || (!selectedBrightLight && incenseAmount <= 0)) {
             AlertDialog.showWarning("全戶點燈", "請輸入油香金額");
             return;
         }
@@ -299,6 +318,50 @@ public class HouseholdLightController {
             }
         }
         return selectedLights;
+    }
+
+    private void updateIncenseAmountForSelection() {
+        HouseholdLightRow row = householdTable.getSelectionModel().getSelectedItem();
+        if (row == null) {
+            incenseAmountField.setEditable(true);
+            return;
+        }
+        LightType brightLight = lightTypes.stream().filter(this::isBrightLight).findFirst().orElse(null);
+        boolean selected = brightLight != null && row.lightProperty(brightLight.getId()).get();
+        if (selected) {
+            incenseAmountField.setText(String.valueOf(calculateBrightLightCharge(row)));
+            incenseAmountField.setEditable(false);
+            brightLightAmountApplied = true;
+        } else {
+            if (brightLightAmountApplied) {
+                incenseAmountField.clear();
+                brightLightAmountApplied = false;
+            }
+            incenseAmountField.setEditable(true);
+        }
+    }
+
+    private int calculateBrightLightCharge(HouseholdLightRow row) {
+        LightType brightLight = lightTypes.stream().filter(this::isBrightLight).findFirst().orElse(null);
+        if (brightLight == null || !row.lightProperty(brightLight.getId()).get()) {
+            return 0;
+        }
+
+        HouseholdLightRecord currentRecord = existingRecord(new SelectedLight(row, brightLight));
+        if (currentRecord != null && !Util.isBlank(currentRecord.getLightNo())) {
+            return 0;
+        }
+
+        long alreadyRegistered = currentMembers.stream()
+                .filter(member -> !member.getId().equals(row.member().getId()))
+                .map(member -> currentRecordMap.get(recordKey(member.getId(), brightLight.getId())))
+                .filter(record -> record != null && !Util.isBlank(record.getLightNo()))
+                .count();
+        return alreadyRegistered < BRIGHT_LIGHT_PAID_MEMBER_LIMIT ? BRIGHT_LIGHT_PRICE : 0;
+    }
+
+    private boolean isBrightLight(LightType lightType) {
+        return BRIGHT_LIGHT_NAME.equals(lightType.getName());
     }
 
     private List<SelectedLight> findDeselectedLights(HouseholdLightRow row, List<SelectedLight> selectedLights) {

@@ -13,22 +13,17 @@
     <center>
         <HBox spacing="14" style="-fx-padding: 14;">
             <VBox spacing="8" prefWidth="470" HBox.hgrow="NEVER">
-                <TitledPane text="摘要" collapsible="false" animated="false"
+                <TitledPane text="類別" collapsible="false" animated="false"
                             styleClass="parameter-group" VBox.vgrow="ALWAYS">
                     <VBox spacing="8">
-                        <HBox spacing="6" alignment="CENTER_LEFT">
-                            <Label text="類型" />
-                            <ComboBox fx:id="paymentTypeBox" prefWidth="150" />
-                        </HBox>
                         <TableView fx:id="categoryTable" prefHeight="390" VBox.vgrow="ALWAYS">
                             <columns>
-                                <TableColumn fx:id="categoryTypeColumn" text="類型" prefWidth="84" />
                                 <TableColumn fx:id="categoryCodeColumn" text="分類" prefWidth="54" />
                                 <TableColumn fx:id="categoryNameColumn" text="款項名稱" prefWidth="126" />
                                 <TableColumn fx:id="categoryDirectionColumn" text="收(+)付(-)" prefWidth="82" />
                                 <TableColumn fx:id="categoryDefaultAmountColumn" text="預設金額" prefWidth="88" />
                                 <TableColumn fx:id="categoryEnabledColumn" text="顯示" prefWidth="60" visible="false" />
-                                <TableColumn fx:id="categorySortColumn" text="排序" prefWidth="60" visible="false" />
+                                <TableColumn fx:id="categorySortColumn" text="排序" prefWidth="60" />
                             </columns>
                             <columnResizePolicy>
                                 <TableView fx:constant="CONSTRAINED_RESIZE_POLICY" />
@@ -51,6 +46,7 @@
                                 <TableColumn fx:id="summaryCodeColumn" text="編號" prefWidth="70" />
                                 <TableColumn fx:id="summaryNameColumn" text="內容" prefWidth="165" />
                                 <TableColumn fx:id="summaryDescriptionColumn" text="說明" prefWidth="118" />
+                                <TableColumn fx:id="summarySortColumn" text="排序" prefWidth="60" />
                             </columns>
                             <columnResizePolicy>
                                 <TableView fx:constant="CONSTRAINED_RESIZE_POLICY" />
@@ -72,6 +68,7 @@
                             <columns>
                                 <TableColumn fx:id="deleteReasonCodeColumn" text="編號" prefWidth="70" />
                                 <TableColumn fx:id="deleteReasonNameColumn" text="內容" prefWidth="145" />
+                                <TableColumn fx:id="deleteReasonSortColumn" text="排序" prefWidth="60" />
                             </columns>
                             <columnResizePolicy>
                                 <TableView fx:constant="CONSTRAINED_RESIZE_POLICY" />
@@ -91,6 +88,7 @@
                             <columns>
                                 <TableColumn fx:id="supplementReasonCodeColumn" text="編號" prefWidth="70" />
                                 <TableColumn fx:id="supplementReasonNameColumn" text="內容" prefWidth="145" />
+                                <TableColumn fx:id="supplementReasonSortColumn" text="排序" prefWidth="60" />
                             </columns>
                             <columnResizePolicy>
                                 <TableView fx:constant="CONSTRAINED_RESIZE_POLICY" />
