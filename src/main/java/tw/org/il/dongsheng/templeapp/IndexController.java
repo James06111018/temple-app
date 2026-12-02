@@ -3,6 +3,7 @@ package tw.org.il.dongsheng.templeapp;
 import javafx.fxml.FXML;
 import javafx.fxml.FXMLLoader;
 import javafx.geometry.Pos;
+import javafx.print.Printer;
 import javafx.scene.Node;
 import javafx.scene.Parent;
 import javafx.scene.Scene;
@@ -16,8 +17,16 @@ import javafx.scene.input.MouseButton;
 import javafx.scene.layout.*;
 import javafx.stage.Modality;
 import javafx.stage.Stage;
+import javafx.animation.Timeline;
+import javafx.animation.KeyFrame;
+import javafx.util.Duration;
+import com.nlf.calendar.Lunar;
+import com.nlf.calendar.Solar;
+import tw.org.il.dongsheng.templeapp.util.PrintPreferences;
 
 import java.io.IOException;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.Map;
 import java.util.ResourceBundle;
 
@@ -34,6 +43,8 @@ public class IndexController {
     @FXML private MenuItem menuItemExit;
     @FXML private MenuItem menuItemPasswordSettings;
     @FXML private MenuItem menuItemSyncSettings;
+    @FXML private CheckMenuItem menuItemPrintPreview, menuItemPrintReceipt;
+    @FXML private Label printerStatusLabel, dateStatusLabel;
     @FXML private CheckMenuItem menuItemParameterSettings, menuItemQueryStatistics, menuItemEmptyNumberQuery, menuItemDictionary,
             menuItemCheckoutReport, menuItemDataMerge, menuItemMergeRecord, menuItemCreateRecord,
             menuItemLoginRecord, menuItemHouseholdCount, menuItemUserManagement, menuItemRoleManagement,
@@ -42,6 +53,7 @@ public class IndexController {
 
     private final Map<String, OpenPage> openPages = new java.util.LinkedHashMap<>();
     private boolean updatingTabSelection = false;
+    private Timeline statusRefreshTimeline;
 
     private final Map<String, String> pageMap = Map.of(
             "light", "view-light.fxml",
@@ -65,8 +77,46 @@ public class IndexController {
         clearSelectedTab();
 
         menuItemAbout.setText("版本 (v" + AppConfig.getVersion() + ")");
+        initializePrintPreferences();
+        refreshStatusBar();
+        statusRefreshTimeline = new Timeline(new KeyFrame(Duration.minutes(1), event -> refreshStatusBar()));
+        statusRefreshTimeline.setCycleCount(Timeline.INDEFINITE);
+        statusRefreshTimeline.play();
         configureSystemAdminMenu();
         registerMenuShortcuts();
+    }
+
+    private void initializePrintPreferences() {
+        menuItemPrintPreview.setSelected(PrintPreferences.isPreviewEnabled());
+        menuItemPrintReceipt.setSelected(PrintPreferences.isReceiptEnabled());
+    }
+
+    @FXML
+    private void handlePrintPreviewToggle() {
+        PrintPreferences.setPreviewEnabled(menuItemPrintPreview.isSelected());
+    }
+
+    @FXML
+    private void handlePrintReceiptToggle() {
+        PrintPreferences.setReceiptEnabled(menuItemPrintReceipt.isSelected());
+    }
+
+    private void refreshStatusBar() {
+        Printer printer = Printer.getDefaultPrinter();
+        if (printer == null && !Printer.getAllPrinters().isEmpty()) {
+            printer = Printer.getAllPrinters().iterator().next();
+        }
+        printerStatusLabel.setText(printer == null
+                ? "找不到印表機"
+                : "印表機：" + printer.getName());
+
+        LocalDate today = LocalDate.now(ZoneId.of("Asia/Taipei"));
+        Lunar lunar = Solar.fromYmd(today.getYear(), today.getMonthValue(), today.getDayOfMonth()).getLunar();
+        dateStatusLabel.setText(String.format(
+                "%d年%02d月%02d日　農曆%s年%s月%s",
+                today.getYear(), today.getMonthValue(), today.getDayOfMonth(),
+                lunar.getYearInGanZhi(), lunar.getMonthInChinese(), lunar.getDayInChinese()
+        ));
     }
 
     private void registerMenuShortcuts() {

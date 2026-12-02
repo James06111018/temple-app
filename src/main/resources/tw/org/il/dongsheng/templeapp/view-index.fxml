@@ -16,6 +16,9 @@
                 <MenuItem fx:id="menuItemExit" text="結束系統(_X)" mnemonicParsing="true" onAction="#handleExit" />
             </Menu>
             <Menu fx:id="menuSettings" text="設定(_S)" mnemonicParsing="true">
+                <CheckMenuItem fx:id="menuItemPrintPreview" text="預覽列印(_V)" selected="true" onAction="#handlePrintPreviewToggle" />
+                <CheckMenuItem fx:id="menuItemPrintReceipt" text="列印收據(_L)" selected="true" onAction="#handlePrintReceiptToggle" />
+                <SeparatorMenuItem />
 <!--                <MenuItem text="系統設定(_S)" mnemonicParsing="true"/>-->
 <!--                <SeparatorMenuItem />-->
 <!--                <MenuItem text="印表機設定(_P)" mnemonicParsing="true"/>-->
@@ -131,4 +134,10 @@
 
     <AnchorPane fx:id="contentArea" VBox.vgrow="ALWAYS">
     </AnchorPane>
+    <HBox alignment="CENTER_LEFT" spacing="10"
+          style="-fx-padding: 4 10 4 10; -fx-background-color: #eeeeee; -fx-border-color: #b0b0b0; -fx-border-width: 1 0 0 0;">
+        <Label fx:id="printerStatusLabel" text="印表機：檢查中…" />
+        <Region HBox.hgrow="ALWAYS" />
+        <Label fx:id="dateStatusLabel" />
+    </HBox>
 </VBox>

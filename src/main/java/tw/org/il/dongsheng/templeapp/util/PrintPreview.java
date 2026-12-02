@@ -46,6 +46,10 @@ public final class PrintPreview {
         if (pages == null || pages.isEmpty()) {
             return;
         }
+        if (!PrintPreferences.isPreviewEnabled()) {
+            print(owner, pages);
+            return;
+        }
 
         List<Pane> previewPages = new ArrayList<>();
         List<Group> scaledPages = new ArrayList<>();

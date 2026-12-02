@@ -255,7 +255,8 @@ public class LightController {
                 if(empty || item == null) {
                     setText(null);
                 } else {
-                    setText(categoryMap.get(item));
+                    String category = categoryMap.get(item.trim());
+                    setText(category == null ? item : category);
                 }
             }
         });
@@ -317,9 +318,12 @@ public class LightController {
             List<DictionaryItem> categories = dictionaryRepository.findEnabledItemsByType(dictionaryType);
             donateTypeField.setItems(Util.toObservableList(categories));
             categoryMap.clear();
-            dictionaryRepository.findRootItems().forEach(item ->
-                    categoryMap.put(String.valueOf(item.getId()), item.toString())
-            );
+            dictionaryRepository.findRootsByType("DONATION").forEach(item -> {
+                categoryMap.put(String.valueOf(item.getId()), item.toString());
+                if (item.getCode() != null && !item.getCode().isBlank()) {
+                    categoryMap.put(item.getCode().trim(), item.toString());
+                }
+            });
 
             donateTypeField.setOnAction(e -> {
                 DictionaryItem d = donateTypeField.getValue();
