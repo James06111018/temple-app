@@ -22,6 +22,10 @@ public interface RemoteSyncGateway {
 
     void pushDonationSupplements(List<DonationSupplementSyncRow> supplements);
 
+    long pushLoginRecord(LoginRecordSyncRow loginRecord);
+
+    List<LoginRecordSyncRow> fetchLoginRecords();
+
     void replaceAppUsers(List<AuthUserSyncRow> users);
 
     void updateUserPassword(String username, String passwordHash, String changedBy);

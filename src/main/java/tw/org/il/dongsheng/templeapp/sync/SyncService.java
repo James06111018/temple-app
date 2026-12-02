@@ -412,6 +412,31 @@ public class SyncService {
         }
     }
 
+    public long pushLoginRecord(LoginRecordSyncRow loginRecord) throws SQLException {
+        if (loginRecord == null) throw new SQLException("找不到本機登入紀錄。");
+        if (!(remoteSyncGateway instanceof PostgresRemoteSyncGateway postgresGateway)) {
+            throw new SQLException("目前同步服務不支援上傳登入紀錄。");
+        }
+        try {
+            return postgresGateway.pushLoginRecord(loginRecord);
+        } catch (Exception ex) {
+            throw new SQLException("登入紀錄上傳失敗：「" + rootMessage(ex) + "」", ex);
+        }
+    }
+
+    public List<LoginRecordSyncRow> pullLoginRecords() {
+        if (!(remoteSyncGateway instanceof PostgresRemoteSyncGateway postgresGateway)) {
+            throw new IllegalStateException("目前同步服務不支援下載登入紀錄。");
+        }
+        try {
+            List<LoginRecordSyncRow> records = postgresGateway.fetchLoginRecords();
+            authRepository.mergeCloudLoginRecords(records);
+            return records;
+        } catch (Exception ex) {
+            throw new IllegalStateException("登入紀錄下載失敗：「" + rootMessage(ex) + "」", ex);
+        }
+    }
+
     public SyncState getSyncState() {
         return syncState;
     }

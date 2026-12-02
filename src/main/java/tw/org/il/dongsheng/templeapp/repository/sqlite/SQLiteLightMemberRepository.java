@@ -273,6 +273,22 @@ public class SQLiteLightMemberRepository implements LightMemberRepository {
     }
 
     @Override
+    public Optional<LightMember> findAdjacentById(int id, int direction) throws SQLException {
+        String operator = direction < 0 ? "<" : ">";
+        String order = direction < 0 ? "DESC" : "ASC";
+        String sql = "SELECT * FROM " + TABLE_NAME
+                + " WHERE id " + operator + " ? AND COALESCE(is_deleted, 0) = 0"
+                + " ORDER BY id " + order + " LIMIT 1";
+        try (Connection connection = databaseManager.getConnection();
+             PreparedStatement statement = connection.prepareStatement(sql)) {
+            statement.setInt(1, id);
+            try (ResultSet resultSet = statement.executeQuery()) {
+                return resultSet.next() ? Optional.of(mapRow(resultSet)) : Optional.empty();
+            }
+        }
+    }
+
+    @Override
     public Optional<LightMember> findByName(String name) throws SQLException {
         String sql = "SELECT * FROM " + TABLE_NAME + " WHERE name = ? AND COALESCE(is_deleted, 0) = 0";
 

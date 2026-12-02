@@ -5,6 +5,7 @@ import tw.org.il.dongsheng.templeapp.model.AppRole;
 import tw.org.il.dongsheng.templeapp.model.AppFunction;
 import tw.org.il.dongsheng.templeapp.model.LoginRecord;
 import tw.org.il.dongsheng.templeapp.model.UserAuditRecord;
+import tw.org.il.dongsheng.templeapp.sync.LoginRecordSyncRow;
 
 import java.net.InetAddress;
 import java.nio.charset.StandardCharsets;
@@ -93,9 +94,11 @@ public class SQLiteAuthRepository {
                         logout_date TEXT,
                         logout_time TEXT,
                         status TEXT,
+                        cloud_id INTEGER UNIQUE,
                         created_at TEXT DEFAULT CURRENT_TIMESTAMP
                     )
                     """);
+            ensureLoginRecordCloudId(connection);
         }
         seedDefaults();
     }
@@ -434,26 +437,134 @@ public class SQLiteAuthRepository {
         }
     }
 
-    public List<LoginRecord> findLoginRecords() throws SQLException {
+    public LoginRecordSyncRow findLoginRecordForSync(Integer loginRecordId) throws SQLException {
+        if (loginRecordId == null || loginRecordId <= 0) return null;
         String sql = """
-                SELECT id, login_date, login_time, computer_name, display_name, logout_date, logout_time
-                FROM login_records
-                ORDER BY id DESC
+                SELECT cloud_id, user_id, username, display_name, role_code, computer_name,
+                       login_date, login_time, logout_date, logout_time, status
+                FROM login_records WHERE id = ?
                 """;
+        try (Connection connection = databaseManager.getConnection();
+             PreparedStatement statement = connection.prepareStatement(sql)) {
+            statement.setInt(1, loginRecordId);
+            try (ResultSet resultSet = statement.executeQuery()) {
+                if (!resultSet.next()) return null;
+                return new LoginRecordSyncRow(
+                        resultSet.getObject("cloud_id") == null ? null : resultSet.getLong("cloud_id"),
+                        resultSet.getObject("user_id") == null ? null : ((Number) resultSet.getObject("user_id")).intValue(), resultSet.getString("username"),
+                        resultSet.getString("display_name"), resultSet.getString("role_code"),
+                        resultSet.getString("computer_name"), resultSet.getString("login_date"),
+                        resultSet.getString("login_time"), resultSet.getString("logout_date"),
+                        resultSet.getString("logout_time"), resultSet.getString("status"));
+            }
+        }
+    }
+
+    private void ensureLoginRecordCloudId(Connection connection) throws SQLException {
+        boolean found = false;
+        try (ResultSet columns = connection.getMetaData().getColumns(null, null, "login_records", "cloud_id")) {
+            found = columns.next();
+        }
+        if (!found) {
+            try (Statement statement = connection.createStatement()) {
+                statement.execute("ALTER TABLE login_records ADD COLUMN cloud_id INTEGER");
+            }
+        }
+        try (Statement statement = connection.createStatement()) {
+            statement.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_login_records_cloud_id ON login_records(cloud_id)");
+        }
+    }
+
+    public void setLoginRecordCloudId(Integer localId, long cloudId) throws SQLException {
+        try (Connection connection = databaseManager.getConnection();
+             PreparedStatement statement = connection.prepareStatement("UPDATE login_records SET cloud_id = ? WHERE id = ?")) {
+            statement.setLong(1, cloudId);
+            statement.setInt(2, localId);
+            statement.executeUpdate();
+        }
+    }
+
+    public void mergeCloudLoginRecords(List<LoginRecordSyncRow> rows) throws SQLException {
+        if (rows == null || rows.isEmpty()) return;
+        String sql = """
+                INSERT INTO login_records (
+                    user_id, username, display_name, role_code, computer_name, login_date, login_time,
+                    logout_date, logout_time, status, cloud_id
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(cloud_id) DO UPDATE SET
+                    user_id = excluded.user_id, username = excluded.username,
+                    display_name = excluded.display_name, role_code = excluded.role_code,
+                    computer_name = excluded.computer_name, login_date = excluded.login_date,
+                    login_time = excluded.login_time, logout_date = excluded.logout_date,
+                    logout_time = excluded.logout_time, status = excluded.status
+                """;
+        try (Connection connection = databaseManager.getConnection();
+             PreparedStatement statement = connection.prepareStatement(sql)) {
+            connection.setAutoCommit(false);
+            try {
+                for (LoginRecordSyncRow row : rows) {
+                    statement.setObject(1, row.userId());
+                    statement.setString(2, row.username());
+                    statement.setString(3, row.displayName());
+                    statement.setString(4, row.roleCode());
+                    statement.setString(5, row.computerName());
+                    statement.setString(6, row.loginDate());
+                    statement.setString(7, row.loginTime());
+                    statement.setString(8, row.logoutDate());
+                    statement.setString(9, row.logoutTime());
+                    statement.setString(10, row.status());
+                    statement.setLong(11, row.cloudId());
+                    statement.addBatch();
+                }
+                statement.executeBatch();
+                connection.commit();
+            } catch (SQLException ex) {
+                connection.rollback();
+                throw ex;
+            } finally {
+                connection.setAutoCommit(true);
+            }
+        }
+    }
+
+    public List<LoginRecord> findLoginRecords() throws SQLException {
+        return findLoginRecords(null, null, null, false);
+    }
+
+    public List<LoginRecord> findLoginRecords(String startDate, String endDate, String operator, boolean onlyNotLoggedOut) throws SQLException {
+        StringBuilder sql = new StringBuilder("""
+                SELECT id, login_date, login_time, computer_name, display_name, logout_date, logout_time
+                FROM login_records WHERE 1 = 1
+                """);
+        List<String> parameters = new ArrayList<>();
+        if (startDate != null) {
+            sql.append(" AND login_date >= ?");
+            parameters.add(startDate);
+        }
+        if (endDate != null) {
+            sql.append(" AND login_date <= ?");
+            parameters.add(endDate);
+        }
+        if (operator != null && !operator.isBlank()) {
+            sql.append(" AND display_name = ?");
+            parameters.add(operator);
+        }
+        if (onlyNotLoggedOut) {
+            sql.append(" AND (logout_date IS NULL OR TRIM(logout_date) = '')");
+        }
+        sql.append(" ORDER BY id DESC");
         List<LoginRecord> records = new ArrayList<>();
         try (Connection connection = databaseManager.getConnection();
-             PreparedStatement statement = connection.prepareStatement(sql);
-             ResultSet resultSet = statement.executeQuery()) {
-            while (resultSet.next()) {
-                records.add(new LoginRecord(
-                        resultSet.getInt("id"),
-                        resultSet.getString("login_date"),
-                        resultSet.getString("login_time"),
-                        resultSet.getString("computer_name"),
-                        resultSet.getString("display_name"),
-                        resultSet.getString("logout_date"),
-                        resultSet.getString("logout_time")
-                ));
+             PreparedStatement statement = connection.prepareStatement(sql.toString())) {
+            for (int i = 0; i < parameters.size(); i++) statement.setString(i + 1, parameters.get(i));
+            try (ResultSet resultSet = statement.executeQuery()) {
+                while (resultSet.next()) {
+                    records.add(new LoginRecord(
+                            resultSet.getInt("id"), resultSet.getString("login_date"),
+                            resultSet.getString("login_time"), resultSet.getString("computer_name"),
+                            resultSet.getString("display_name"), resultSet.getString("logout_date"),
+                            resultSet.getString("logout_time")));
+                }
             }
         }
         return records;

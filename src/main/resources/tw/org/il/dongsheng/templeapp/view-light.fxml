@@ -33,7 +33,7 @@
         <HBox spacing="5" alignment="TOP_LEFT">
             <padding><Insets bottom="5" left="5" right="5" top="5" /></padding>
 
-            <VBox spacing="5" HBox.hgrow="ALWAYS">
+            <VBox spacing="5" HBox.hgrow="ALWAYS" minWidth="0" maxWidth="870">
                 <GridPane fx:id="memberInputGrid" hgap="8" vgap="6">
                     <columnConstraints>
                         <ColumnConstraints halignment="RIGHT" minWidth="70" />
@@ -140,8 +140,8 @@
                     </HBox>
                 </GridPane>
 
-                <VBox maxWidth="800">
-                    <SplitPane fx:id="splitPane" dividerPositions="0.9">
+                <VBox HBox.hgrow="ALWAYS" minWidth="0">
+                    <SplitPane fx:id="splitPane" dividerPositions="0.68" HBox.hgrow="ALWAYS" VBox.vgrow="ALWAYS" minWidth="0">
 
                         <!-- 左：會員 -->
                         <VBox spacing="5" minWidth="0">
@@ -170,7 +170,7 @@
 
                         <!-- 右：捐款 -->
                         <VBox spacing="5" minWidth="0">
-                            <TableView fx:id="donationTable" VBox.vgrow="ALWAYS" minWidth="500">
+                            <TableView fx:id="donationTable" VBox.vgrow="ALWAYS" minWidth="0">
                                 <columns>
                                     <TableColumn fx:id="colReceiptNo" text="收據編號" prefWidth="80"/>
                                     <TableColumn fx:id="colDonateDate" text="捐款日期" prefWidth="80"/>
@@ -198,7 +198,7 @@
 
             </VBox>
 
-            <VBox prefWidth="320" spacing="5" alignment="TOP_CENTER">
+            <VBox prefWidth="320" minWidth="320" maxWidth="320" spacing="5" alignment="TOP_CENTER">
                 <padding><Insets/></padding>
                 <TitledPane alignment="CENTER" animated="false" collapsible="false" text="捐款作業" style="-fx-text-fill: white">
                     <GridPane fx:id="donateInputGrid" hgap="4" vgap="10">

@@ -23,6 +23,7 @@ import javafx.util.Duration;
 import com.nlf.calendar.Lunar;
 import com.nlf.calendar.Solar;
 import tw.org.il.dongsheng.templeapp.util.PrintPreferences;
+import tw.org.il.dongsheng.templeapp.util.AlertDialog;
 
 import java.io.IOException;
 import java.time.LocalDate;
@@ -54,6 +55,7 @@ public class IndexController {
     private final Map<String, OpenPage> openPages = new java.util.LinkedHashMap<>();
     private boolean updatingTabSelection = false;
     private Timeline statusRefreshTimeline;
+    private boolean tabSwitchWarningShown;
 
     private final Map<String, String> pageMap = Map.of(
             "light", "view-light.fxml",
@@ -69,6 +71,17 @@ public class IndexController {
             if (event.getButton() == MouseButton.PRIMARY && !updatingTabSelection) {
                 Tab selectedTab = mainTabPane.getSelectionModel().getSelectedItem();
                 if (selectedTab != null) {
+                    String selectedId = selectedTab.getId();
+                    if (!openPages.isEmpty() && !openPages.containsKey(selectedId)) {
+                        String openedId = openPages.keySet().iterator().next();
+                        selectTab(openedId);
+                        if (!tabSwitchWarningShown) {
+                            tabSwitchWarningShown = true;
+                            AlertDialog.showInfo("系統視窗", "目前仍有視窗開啟，請先關閉目前視窗，才能開啟其他分頁。\n\n請先關閉此訊息，再繼續操作。");
+                            tabSwitchWarningShown = false;
+                        }
+                        return;
+                    }
                     loadPageByTab(selectedTab);
                 }
             }
@@ -187,10 +200,12 @@ public class IndexController {
 //            AnchorPane.setBottomAnchor(windowWrapper, 0.0);
 //            AnchorPane.setRightAnchor(windowWrapper, 0.0);
 
-            windowWrapper.relocate(
-                    5 + openPages.size() * 25,
-                    5 + openPages.size() * 25
-            );
+            AnchorPane.setTopAnchor(windowWrapper, 0.0);
+            AnchorPane.setRightAnchor(windowWrapper, 0.0);
+            AnchorPane.setBottomAnchor(windowWrapper, 0.0);
+            AnchorPane.setLeftAnchor(windowWrapper, 0.0);
+            windowWrapper.setMinSize(0, 0);
+            windowWrapper.setMaxSize(Double.MAX_VALUE, Double.MAX_VALUE);
 
             contentArea.getChildren().add(windowWrapper);
 
@@ -268,7 +283,12 @@ public class IndexController {
 
         // 4. 建立功能視窗外殼 (VBox)，將標題列和功能內容包起來
         VBox windowWrapper = new VBox();
+        windowWrapper.setFillWidth(true);
         VBox.setVgrow(functionNode, Priority.ALWAYS); // 讓功能內容填滿剩餘高度
+        if (functionNode instanceof Region region) {
+            region.setMinSize(0, 0);
+            region.setMaxSize(Double.MAX_VALUE, Double.MAX_VALUE);
+        }
         windowWrapper.getChildren().addAll(titleBar, functionNode);
 
         final Delta dragDelta = new Delta();

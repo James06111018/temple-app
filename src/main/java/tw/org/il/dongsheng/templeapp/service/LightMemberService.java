@@ -29,6 +29,11 @@ public class LightMemberService {
         return repo.findByName(name);
     }
 
+    public Optional<LightMember> findAdjacentById(int id, int direction) throws SQLException {
+        return repo.findAdjacentById(id, direction)
+                .map(member -> withDerivedBirthData(List.of(member)).get(0));
+    }
+
     public List<LightMember> search(String id, String name, String phone) throws SQLException {
         return withDerivedBirthData(repo.search(id, name, phone));
     }

@@ -304,6 +304,75 @@ public class PostgresRemoteSyncGateway implements RemoteSyncGateway {
         executeBatch(sql, supplements, this::bindDonationSupplement, "Failed to push donation supplements.");
     }
 
+    @Override
+    public long pushLoginRecord(LoginRecordSyncRow row) {
+        if (row == null) throw new IllegalArgumentException("登入紀錄不可為空");
+        String sql = row.cloudId() == null ? """
+                INSERT INTO login_records (
+                    user_id, username, display_name, role_code, computer_name,
+                    login_date, login_time, logout_date, logout_time, status
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id
+                """ : """
+                INSERT INTO login_records (
+                    id, user_id, username, display_name, role_code, computer_name,
+                    login_date, login_time, logout_date, logout_time, status
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT (id) DO UPDATE SET
+                    user_id = EXCLUDED.user_id, username = EXCLUDED.username,
+                    display_name = EXCLUDED.display_name, role_code = EXCLUDED.role_code,
+                    computer_name = EXCLUDED.computer_name, login_date = EXCLUDED.login_date,
+                    login_time = EXCLUDED.login_time, logout_date = EXCLUDED.logout_date,
+                    logout_time = EXCLUDED.logout_time, status = EXCLUDED.status
+                RETURNING id
+                """;
+        try (Connection connection = openConnection();
+             PreparedStatement statement = connection.prepareStatement(sql)) {
+            int i = 1;
+            if (row.cloudId() != null) statement.setLong(i++, row.cloudId());
+            statement.setObject(i++, row.userId());
+            statement.setString(i++, row.username());
+            statement.setString(i++, row.displayName());
+            statement.setString(i++, row.roleCode());
+            statement.setString(i++, row.computerName());
+            statement.setString(i++, row.loginDate());
+            statement.setString(i++, row.loginTime());
+            statement.setString(i++, row.logoutDate());
+            statement.setString(i++, row.logoutTime());
+            statement.setString(i, row.status());
+            try (ResultSet result = statement.executeQuery()) {
+                if (!result.next()) throw new SQLException("雲端未回傳登入紀錄 ID");
+                return result.getLong(1);
+            }
+        } catch (SQLException ex) {
+            throw new IllegalStateException("上傳登入紀錄失敗。", ex);
+        }
+    }
+
+    @Override
+    public List<LoginRecordSyncRow> fetchLoginRecords() {
+        String sql = """
+                SELECT id, user_id, username, display_name, role_code, computer_name,
+                       login_date, login_time, logout_date, logout_time, status
+                FROM login_records ORDER BY id
+                """;
+        try (Connection connection = openConnection();
+             PreparedStatement statement = connection.prepareStatement(sql);
+             ResultSet result = statement.executeQuery()) {
+            List<LoginRecordSyncRow> rows = new ArrayList<>();
+            while (result.next()) {
+                rows.add(new LoginRecordSyncRow(result.getLong("id"),
+                        result.getObject("user_id") == null ? null : ((Number) result.getObject("user_id")).intValue(), result.getString("username"),
+                        result.getString("display_name"), result.getString("role_code"),
+                        result.getString("computer_name"), result.getString("login_date"),
+                        result.getString("login_time"), result.getString("logout_date"),
+                        result.getString("logout_time"), result.getString("status")));
+            }
+            return rows;
+        } catch (SQLException ex) {
+            throw new IllegalStateException("下載登入紀錄失敗。", ex);
+        }
+    }
+
     private <T> void executeBatch(String sql, List<T> rows, StatementBinder<T> binder, String errorMessage) {
         try (Connection connection = openConnection();
              PreparedStatement statement = connection.prepareStatement(sql)) {

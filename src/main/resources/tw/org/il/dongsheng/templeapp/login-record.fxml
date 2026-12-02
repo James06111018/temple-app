@@ -16,11 +16,11 @@
                 <Label text="經辦人" />
                 <ComboBox fx:id="operatorBox" prefWidth="150" />
                 <Label text="登入日期" />
-                <TextField text="115.05.14" prefWidth="92" />
+                <TextField fx:id="startDateField" prefWidth="92" />
                 <Label text="－" />
-                <TextField text="115.05.14" prefWidth="92" />
+                <TextField fx:id="endDateField" prefWidth="92" />
                 <Button text="查詢" styleClass="btn-purple" prefWidth="92" onAction="#onSearch" />
-                <Button text="查詢未登出" styleClass="btn-action" prefWidth="132" onAction="#onPlaceholderAction" />
+                <Button text="查詢未登出" styleClass="btn-action" prefWidth="132" onAction="#onSearchNotLoggedOut" />
             </HBox>
 
             <TableView fx:id="loginRecordTable" prefHeight="390" VBox.vgrow="ALWAYS">

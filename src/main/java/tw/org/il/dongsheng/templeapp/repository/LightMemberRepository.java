@@ -22,6 +22,7 @@ public interface LightMemberRepository {
     LightMember reserveBlankMember() throws SQLException;
 
     Optional<LightMember> findById(int id) throws SQLException;
+    Optional<LightMember> findAdjacentById(int id, int direction) throws SQLException;
 
     Optional<LightMember> findByName(String name) throws SQLException;
 

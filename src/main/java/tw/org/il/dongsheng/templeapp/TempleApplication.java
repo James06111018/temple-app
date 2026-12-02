@@ -12,6 +12,7 @@ import javafx.scene.control.ProgressBar;
 import javafx.scene.layout.VBox;
 import javafx.scene.paint.Color;
 import javafx.stage.Modality;
+import javafx.stage.Screen;
 import javafx.stage.Stage;
 import javafx.application.Platform;
 import javafx.util.Duration;
@@ -80,7 +81,10 @@ public class TempleApplication extends Application {
         FXMLLoader fxmlLoader = new FXMLLoader(TempleApplication.class.getResource("view-index.fxml"), bundle);
         Parent root = fxmlLoader.load();
 
-        Scene scene = new Scene(root, 1200, 800, Color.WHITE);
+        var visualBounds = Screen.getPrimary().getVisualBounds();
+        double initialWidth = Math.min(1200, Math.max(800, visualBounds.getWidth() - 40));
+        double initialHeight = Math.min(800, Math.max(600, visualBounds.getHeight() - 40));
+        Scene scene = new Scene(root, initialWidth, initialHeight, Color.WHITE);
         stage.setTitle(bundle.getString("app.title"));
         stage.setScene(scene);
         stage.setMaximized(true);
@@ -266,6 +270,7 @@ public class TempleApplication extends Application {
     }
 
     private void runShutdownSyncAndClose(Stage stage) {
+        finishLoginRecord();
         runSyncInBackground(true, stage);
     }
 
@@ -286,14 +291,20 @@ public class TempleApplication extends Application {
                 if (!result.isSuccess()) {
                     Platform.runLater(() -> AlertDialog.showWarning("同步", result.getMessage()));
                 }
+                if (closeAfter) {
+                    SQLiteAuthRepository authRepository = new SQLiteAuthRepository(SQLiteDatabaseManager.getInstance());
+                    var loginRecord = authRepository.findLoginRecordForSync(AuthSession.getLoginRecordId());
+                    long cloudId = syncService.pushLoginRecord(loginRecord);
+                    authRepository.setLoginRecordCloudId(AuthSession.getLoginRecordId(), cloudId);
+                }
             } catch (Exception e) {
-                Platform.runLater(() -> AlertDialog.showWarning("同步", "自動同步失敗：" + e.getMessage()));
+                String title = closeAfter ? "登入紀錄同步" : "同步";
+                Platform.runLater(() -> AlertDialog.showWarning(title, "自動同步失敗：" + e.getMessage()));
             } finally {
                 syncing.set(false);
                 Platform.runLater(this::hideSyncProgress);
                 if (closeAfter && stage != null) {
                     Platform.runLater(() -> {
-                        finishLoginRecord();
                         stage.setOnCloseRequest(null);
                         stage.close();
                     });

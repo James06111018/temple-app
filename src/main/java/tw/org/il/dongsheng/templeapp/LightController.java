@@ -178,12 +178,12 @@ public class LightController {
                 node.setMouseTransparent(true);
             });
         });
-        // 初始比例（左40% 右60%）
-        splitPane.setDividerPositions(0.9);
+        // 左側會員資訊與右側捐款資料維持原先約 2:1 的版面比例。
+        splitPane.setDividerPositions(0.68);
 
         // 視窗變動時維持比例（重要）
         splitPane.widthProperty().addListener((obs, oldVal, newVal) -> {
-            splitPane.setDividerPositions(0.9);
+            splitPane.setDividerPositions(0.68);
         });
 
         // 設定每個欄位對應 LightMember 類別的屬性名稱 (變數名)
@@ -1037,7 +1037,7 @@ public class LightController {
             splitPane.setDividerPositions(0.0);
         } else {
             isSplitMember = true;
-            splitPane.setDividerPositions(0.9);
+            splitPane.setDividerPositions(0.68);
             memberTable.refresh();
         }
         updateToggleButtonStyle();
@@ -1218,25 +1218,62 @@ public class LightController {
     }
 
     private void moveMemberSelection(int offset) {
-        if (warnIfDonationEditing() || memberTable.getItems().isEmpty()) {
+        if (warnIfDonationEditing()) {
             return;
         }
 
-        int currentIndex = memberTable.getSelectionModel().getSelectedIndex();
-        if (currentIndex < 0) {
-            currentIndex = memberPageBar.getCurrentIndex();
+        LightMember currentMember = memberTable.getSelectionModel().getSelectedItem();
+        if (currentMember == null) {
+            currentMember = referenceMember;
         }
-        selectTableRow(memberTable, currentIndex + offset);
+        if (currentMember == null || currentMember.getId() == null) return;
+
+        try {
+            var adjacent = lightService.findAdjacentById(currentMember.getId(), offset);
+            if (adjacent.isEmpty()) return;
+
+            LightMember target = adjacent.get();
+            int total;
+            List<LightMember> household;
+            if (Util.isBlank(target.getAddress())) {
+                household = new ArrayList<>(List.of(target));
+                total = 1;
+            } else {
+                total = lightService.getMemberCount(target.getAddress());
+                household = lightService.findAllHouse(target.getAddress(), Math.max(total, 1), 0);
+            }
+            allMember.clear();
+            allMember.addAll(household);
+            referenceMember = target;
+            memberTable.setItems(Util.toObservableList(allMember));
+            memberPageBar.setTotalCount(total);
+            int targetIndex = findMemberIndex(target.getId());
+            memberPageBar.setCurrentIndex(targetIndex);
+            selectTableRow(memberTable, targetIndex);
+            memberTable.refresh();
+        } catch (SQLException e) {
+            throw new RuntimeException(e);
+        }
     }
 
     private void updateMemberNavigationButtons() {
         if (prevButton == null || nextButton == null) {
             return;
         }
-        int selectedIndex = memberTable.getSelectionModel().getSelectedIndex();
-        boolean empty = memberTable.getItems().isEmpty();
-        prevButton.setDisable(empty || selectedIndex <= 0);
-        nextButton.setDisable(empty || selectedIndex < 0 || selectedIndex >= memberTable.getItems().size() - 1);
+        LightMember selected = memberTable.getSelectionModel().getSelectedItem();
+        if (selected == null) selected = referenceMember;
+        if (selected == null || selected.getId() == null) {
+            prevButton.setDisable(true);
+            nextButton.setDisable(true);
+            return;
+        }
+        try {
+            prevButton.setDisable(lightService.findAdjacentById(selected.getId(), -1).isEmpty());
+            nextButton.setDisable(lightService.findAdjacentById(selected.getId(), 1).isEmpty());
+        } catch (SQLException e) {
+            prevButton.setDisable(false);
+            nextButton.setDisable(false);
+        }
     }
 
     // 設置上方信眾資料
@@ -2143,7 +2180,7 @@ public class LightController {
     }
 
     private boolean isValidRocDateFormat(String text) {
-        return text.matches("\\d{2,3}\\.\\d{1,2}\\.\\d{1,2}");
+        return text != null && text.matches("\\d{2,3}\\.\\d{1,2}\\.\\d{1,2}");
     }
 
     private LocalDate parseRocDate(String text) {
