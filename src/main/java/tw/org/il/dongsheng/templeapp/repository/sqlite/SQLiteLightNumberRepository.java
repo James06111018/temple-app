@@ -84,8 +84,11 @@ public class SQLiteLightNumberRepository {
         }
         return switch (value.trim()) {
             case "安太歲" -> "TAI_SUI";
+            case "EXCLBULB" -> "TAI_SUI";
             case "點燈" -> "LIGHT";
+            case "SHINBULB" -> "LIGHT";
             case "普渡編號" -> "NUMBER";
+            case "READBULB" -> "NUMBER";
             default -> value.trim();
         };
     }
@@ -95,8 +98,11 @@ public class SQLiteLightNumberRepository {
         connection.setAutoCommit(false);
         try {
             migrateLegacyManagementType(connection, "安太歲", "TAI_SUI");
+            migrateLegacyManagementType(connection, "EXCLBULB", "TAI_SUI");
             migrateLegacyManagementType(connection, "點燈", "LIGHT");
+            migrateLegacyManagementType(connection, "SHINBULB", "LIGHT");
             migrateLegacyManagementType(connection, "普渡編號", "NUMBER");
+            migrateLegacyManagementType(connection, "READBULB", "NUMBER");
             connection.commit();
         } catch (SQLException ex) {
             connection.rollback();

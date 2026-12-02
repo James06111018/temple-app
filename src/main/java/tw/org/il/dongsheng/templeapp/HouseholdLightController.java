@@ -48,6 +48,18 @@ public class HouseholdLightController {
     private static final String BRIGHT_LIGHT_NAME = "光明燈";
     private static final int BRIGHT_LIGHT_PRICE = 300;
     private static final int BRIGHT_LIGHT_PAID_MEMBER_LIMIT = 4;
+    private static final int LEGACY_LIGHT_TYPE_ID_OFFSET = 10_000;
+    private static final Map<Integer, String> LEGACY_LIGHT_TYPE_CODES = Map.of(
+            1, "8", // 安太歲
+            2, "7", // 光明燈
+            3, "9", // 虎爺燈
+            4, "D", // 媽祖燈
+            5, "E", // 媽祖內殿燈
+            6, "F", // 宮燈
+            7, "G", // 註生內殿燈
+            8, "H", // 福德內殿燈
+            9, "J"  // 三界公燈
+    );
 
     @FXML private ComboBox<String> collectorBox;
     @FXML private TableView<HouseholdLightRow> householdTable;
@@ -111,7 +123,7 @@ public class HouseholdLightController {
             List<HouseholdLightRecord> records = repository.findRecordsByMembersAndYear(memberIds, rocYear);
             currentRecordMap = records.stream()
                     .collect(Collectors.toMap(
-                            record -> recordKey(record.getMemberId(), record.getLightTypeId()),
+                            record -> recordKey(record.getMemberId(), currentLightTypeId(record.getLightTypeId())),
                             record -> record,
                             (left, right) -> left,
                             LinkedHashMap::new
@@ -486,6 +498,25 @@ public class HouseholdLightController {
 
     private static String recordKey(Integer memberId, Integer lightTypeId) {
         return memberId + ":" + lightTypeId;
+    }
+
+    private Integer currentLightTypeId(Integer storedLightTypeId) {
+        boolean currentIdExists = lightTypes.stream()
+                .anyMatch(lightType -> lightType.getId().equals(storedLightTypeId));
+        if (currentIdExists) {
+            return storedLightTypeId;
+        }
+
+        int legacyId = storedLightTypeId - LEGACY_LIGHT_TYPE_ID_OFFSET;
+        String code = LEGACY_LIGHT_TYPE_CODES.get(legacyId);
+        if (code == null) {
+            return storedLightTypeId;
+        }
+        return lightTypes.stream()
+                .filter(lightType -> code.equalsIgnoreCase(lightType.getCode()))
+                .map(LightType::getId)
+                .findFirst()
+                .orElse(storedLightTypeId);
     }
 
     private InventoryKey inventoryKey(LightType lightType) {

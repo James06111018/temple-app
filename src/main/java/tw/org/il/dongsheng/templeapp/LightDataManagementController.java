@@ -80,8 +80,15 @@ public class LightDataManagementController {
         ));
         statusBox.valueProperty().addListener((observable, oldStatus, newStatus) -> {
             if (newStatus != null
+                    && !Util.isBlank(selectedLightType())
                     && managementTabs.getSelectionModel().getSelectedItem() != spareTab
                     && managementWorkspace.isVisible()) {
+                onSearch();
+            }
+        });
+        filterTypeBox.valueProperty().addListener((observable, oldType, newType) -> {
+            editTypeField.setText(newType == null ? "" : newType);
+            if (!Util.isBlank(newType) && managementWorkspace.isVisible()) {
                 onSearch();
             }
         });
@@ -89,10 +96,6 @@ public class LightDataManagementController {
         lightTypeBox.setItems(FXCollections.observableArrayList(""));
         lightTypeBox.getItems().addAll(configuredLightPrefixes);
         taiSuiTypeBox.getSelectionModel().select("太");
-        lightTypeBox.getSelectionModel().selectFirst();
-        filterTypeBox.valueProperty().addListener(
-                (observable, oldType, newType) -> editTypeField.setText(newType == null ? "" : newType)
-        );
 
         managementTabs.getSelectionModel().selectedItemProperty()
                 .addListener((observable, oldTab, newTab) -> applyTab(newTab));
@@ -362,17 +365,15 @@ public class LightDataManagementController {
         managementTitleLabel.setText(managementTitle);
         annualClearButton.setText(clearButtonText);
         filterTypeBox.setItems(FXCollections.observableArrayList(types));
-        if (!types.isEmpty()) {
-            filterTypeBox.getSelectionModel().selectFirst();
-        }
-        editTypeField.setText(filterTypeBox.getValue());
+        filterTypeBox.getSelectionModel().clearSelection();
+        filterTypeBox.setValue(null);
+        editTypeField.clear();
         queryNumberField.clear();
         startNumberField.clear();
         endNumberField.clear();
         statusBox.getSelectionModel().clearSelection();
-        if (!types.isEmpty()) {
-            onSearch();
-        }
+        recordTable.getItems().clear();
+        recordCountLabel.setText("總筆數：0");
     }
 
     private void updateSelectedStatuses(List<Integer> ids, boolean restore) {
