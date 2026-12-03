@@ -150,15 +150,18 @@ public class SQLiteLightNumberRepository {
 
     public List<LightRegistrationReportRow> findRegisteredForReport(String managementType)
             throws SQLException {
+        return findRegisteredForReport(managementType, null, null);
+    }
+
+    public List<LightRegistrationReportRow> findRegisteredForReport(
+            String managementType,
+            LocalDate startDate,
+            LocalDate endDate
+    )
+            throws SQLException {
         createTable();
         Map<String, LightRegistrationReportRow> rows = new LinkedHashMap<>();
-        loadInventoryRegistrations(managementType, rows);
-        if (tableExists("donations")) {
-            loadDonationRegistrations(managementType, rows);
-        }
-        if ("LIGHT".equals(managementType) && tableExists("household_light_records")) {
-            loadHouseholdRegistrations(rows);
-        }
+        loadInventoryRegistrations(managementType, rows, startDate, endDate);
         return rows.values().stream()
                 .sorted(Comparator
                         .comparing(LightRegistrationReportRow::lightNumber, Comparator.nullsLast(
@@ -786,7 +789,9 @@ public class SQLiteLightNumberRepository {
 
     private void loadInventoryRegistrations(
             String managementType,
-            Map<String, LightRegistrationReportRow> rows
+            Map<String, LightRegistrationReportRow> rows,
+            LocalDate startDate,
+            LocalDate endDate
     ) throws SQLException {
         String sql = """
                 SELECT ln.light_type || printf('%05d', ln.serial_number) AS light_number,
@@ -794,70 +799,37 @@ public class SQLiteLightNumberRepository {
                        COALESCE(NULLIF(TRIM(m.name), ''), ln.principal_name, '') AS member_name,
                        m.gender, m.birth_date, m.lunar_birth_date, m.zodiac, m.zodiac_year,
                        m.birth_time, m.address,
-                       COALESCE(ln.registered_at, ln.updated_at, ln.created_at) AS registration_date
+                       ln.created_at AS registration_date
                 FROM light_numbers ln
                 LEFT JOIN light_members m ON m.id = ln.member_id
                 WHERE ln.management_type = ?
                   AND ln.status = 'A'
+                  AND (? IS NULL OR (
+                       CASE WHEN substr(CAST(ln.created_at AS TEXT), 20, 1) = '.'
+                            THEN substr(CAST(ln.created_at AS TEXT), 1, 23)
+                            ELSE substr(CAST(ln.created_at AS TEXT), 1, 19) || '.000'
+                       END
+                  ) >= ?)
+                  AND (? IS NULL OR (
+                       CASE WHEN substr(CAST(ln.created_at AS TEXT), 20, 1) = '.'
+                            THEN substr(CAST(ln.created_at AS TEXT), 1, 23)
+                            ELSE substr(CAST(ln.created_at AS TEXT), 1, 19) || '.000'
+                       END
+                  ) <= ?)
                 """;
         try (Connection connection = databaseManager.getConnection();
              PreparedStatement statement = connection.prepareStatement(sql)) {
             statement.setString(1, managementType);
+            String startBound = startDate == null ? null : startDate + " 00:00:00.000";
+            String endBound = endDate == null ? null : endDate + " 23:59:59.999";
+            statement.setString(2, startBound);
+            statement.setString(3, startBound);
+            statement.setString(4, endBound);
+            statement.setString(5, endBound);
             try (ResultSet resultSet = statement.executeQuery()) {
                 while (resultSet.next()) {
                     putReportRow(rows, resultSet);
                 }
-            }
-        }
-    }
-
-    private void loadDonationRegistrations(
-            String managementType,
-            Map<String, LightRegistrationReportRow> rows
-    ) throws SQLException {
-        String numberColumn = "TAI_SUI".equals(managementType) ? "d.donor_no" : "d.light_no";
-        if (!"TAI_SUI".equals(managementType) && !"LIGHT".equals(managementType)) {
-            return;
-        }
-        String sql = """
-                SELECT %s AS light_number,
-                       d.member_id,
-                       m.name AS member_name,
-                       m.gender, m.birth_date, m.lunar_birth_date, m.zodiac, m.zodiac_year,
-                       m.birth_time, m.address,
-                       d.donate_date AS registration_date
-                FROM donations d
-                LEFT JOIN light_members m ON m.id = d.member_id
-                WHERE COALESCE(d.is_deleted, 0) = 0
-                  AND TRIM(COALESCE(%s, '')) <> ''
-                """.formatted(numberColumn, numberColumn);
-        try (Connection connection = databaseManager.getConnection();
-             PreparedStatement statement = connection.prepareStatement(sql);
-             ResultSet resultSet = statement.executeQuery()) {
-            while (resultSet.next()) {
-                putReportRow(rows, resultSet);
-            }
-        }
-    }
-
-    private void loadHouseholdRegistrations(Map<String, LightRegistrationReportRow> rows)
-            throws SQLException {
-        String sql = """
-                SELECT h.light_no AS light_number,
-                       h.member_id,
-                       m.name AS member_name,
-                       m.gender, m.birth_date, m.lunar_birth_date, m.zodiac, m.zodiac_year,
-                       m.birth_time, m.address,
-                       h.created_at AS registration_date
-                FROM household_light_records h
-                LEFT JOIN light_members m ON m.id = h.member_id
-                WHERE TRIM(COALESCE(h.light_no, '')) <> ''
-                """;
-        try (Connection connection = databaseManager.getConnection();
-             PreparedStatement statement = connection.prepareStatement(sql);
-             ResultSet resultSet = statement.executeQuery()) {
-            while (resultSet.next()) {
-                putReportRow(rows, resultSet);
             }
         }
     }
@@ -890,9 +862,7 @@ public class SQLiteLightNumberRepository {
                 clean(resultSet.getString("address")),
                 registrationDate
         );
-        String key = lightNumber + ":" + (memberId == null ? row.name() : memberId)
-                + ":" + (registrationDate == null ? "" : registrationDate);
-        rows.putIfAbsent(key, row);
+        rows.putIfAbsent(lightNumber, row);
     }
 
     private Integer calculateTraditionalAge(String birthDate, String lunarBirthDate, String birthTime) {
@@ -930,17 +900,6 @@ public class SQLiteLightNumberRepository {
             return digits.isEmpty() ? Integer.MAX_VALUE : Integer.parseInt(digits);
         } catch (NumberFormatException e) {
             return Integer.MAX_VALUE;
-        }
-    }
-
-    private boolean tableExists(String tableName) throws SQLException {
-        String sql = "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?";
-        try (Connection connection = databaseManager.getConnection();
-             PreparedStatement statement = connection.prepareStatement(sql)) {
-            statement.setString(1, tableName);
-            try (ResultSet resultSet = statement.executeQuery()) {
-                return resultSet.next();
-            }
         }
     }
 

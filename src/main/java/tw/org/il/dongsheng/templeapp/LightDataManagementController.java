@@ -30,9 +30,8 @@ import tw.org.il.dongsheng.templeapp.util.PrintPreview;
 import tw.org.il.dongsheng.templeapp.util.Util;
 
 import java.sql.SQLException;
+import java.time.DateTimeException;
 import java.time.LocalDate;
-import java.time.format.DateTimeFormatter;
-import java.time.format.DateTimeParseException;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -60,7 +59,6 @@ public class LightDataManagementController {
             new SQLiteLightNumberRepository(SQLiteDatabaseManager.getInstance());
     private final SQLiteSystemSettingsRepository settingsRepository =
             new SQLiteSystemSettingsRepository(SQLiteDatabaseManager.getInstance());
-    private static final DateTimeFormatter ROC_DATE = DateTimeFormatter.ofPattern("yyy.MM.dd");
     private List<String> configuredLightPrefixes = List.of();
 
     @FXML
@@ -139,7 +137,7 @@ public class LightDataManagementController {
         if (!AlertDialog.showConfirm(
                 clearTitle,
                 "確定將民國 " + rocYear + " 年度已登記的" + categoryName + "改為未登記嗎？\n"
-                        + "本年度信眾登記會標記刪除，異動記錄會保留。"
+                        + "已刪除的燈號會保留；本年度信眾登記會標記刪除，異動記錄會保留。"
         )) {
             return;
         }
@@ -345,11 +343,29 @@ public class LightDataManagementController {
             TextField startDateField,
             TextField endDateField
     ) {
+        startNumberField.focusedProperty().addListener((observable, wasFocused, isFocused) -> {
+            if (!isFocused) padSerialField(startNumberField, startNumberField.getText());
+        });
+        endNumberField.focusedProperty().addListener((observable, wasFocused, isFocused) -> {
+            if (!isFocused) padSerialField(endNumberField, endNumberField.getText());
+        });
         typeBox.disableProperty().bind(typeRadio.selectedProperty().not());
         startNumberField.disableProperty().bind(typeRadio.selectedProperty().not());
         endNumberField.disableProperty().bind(typeRadio.selectedProperty().not());
         startDateField.disableProperty().bind(typeRadio.selectedProperty());
         endDateField.disableProperty().bind(typeRadio.selectedProperty());
+    }
+
+    private void padSerialField(TextField field, String value) {
+        if (value == null || value.isEmpty() || !value.matches("\\d{1,5}")) {
+            return;
+        }
+        String padded = String.format("%05d", Integer.parseInt(value));
+        if (!padded.equals(value)) {
+            int caretPosition = field.getCaretPosition();
+            field.setText(padded);
+            field.positionCaret(Math.min(padded.length(), caretPosition + padded.length() - value.length()));
+        }
     }
 
     private List<String> loadConfiguredLightPrefixes() {
@@ -520,12 +536,15 @@ public class LightDataManagementController {
     private void openManagementReport(ReportKind kind) {
         boolean taiSui = kind == ReportKind.TAI_SUI_LABEL || kind == ReportKind.TAI_SUI_PRAYER;
         try {
-            List<LightRegistrationReportRow> rows = lightNumberRepository
-                    .findRegisteredForReport(taiSui ? "TAI_SUI" : "LIGHT");
             ReportFilter filter = buildReportFilter(taiSui);
             if (filter == null) {
                 return;
             }
+            List<LightRegistrationReportRow> rows = lightNumberRepository.findRegisteredForReport(
+                    taiSui ? "TAI_SUI" : "LIGHT",
+                    filter.startDate(),
+                    filter.endDate()
+            );
             List<LightRegistrationReportRow> filtered = rows.stream()
                     .filter(filter::matches)
                     .toList();
@@ -586,7 +605,11 @@ public class LightDataManagementController {
         }
         String digits = value.trim().replaceAll("\\D", "");
         try {
-            return digits.isEmpty() ? null : Integer.valueOf(digits);
+            if (digits.isEmpty()) {
+                return null;
+            }
+            // Serial numbers are displayed/stored as five digits (for example, 00001).
+            return Integer.valueOf(String.format("%05d", Integer.parseInt(digits)));
         } catch (NumberFormatException e) {
             return null;
         }
@@ -598,11 +621,15 @@ public class LightDataManagementController {
         }
         String text = value.trim();
         try {
-            if (text.matches("\\d{3}\\.\\d{2}\\.\\d{2}")) {
-                return LocalDate.parse(text, ROC_DATE).plusYears(1911);
+            if (text.matches("\\d{3}\\.\\d{1,2}\\.\\d{1,2}")) {
+                String[] parts = text.split("\\.");
+                int year = Integer.parseInt(parts[0]) + 1911;
+                int month = Integer.parseInt(parts[1]);
+                int day = Integer.parseInt(parts[2]);
+                return LocalDate.of(year, month, day);
             }
             return LocalDate.parse(text);
-        } catch (DateTimeParseException e) {
+        } catch (DateTimeException e) {
             return null;
         }
     }
