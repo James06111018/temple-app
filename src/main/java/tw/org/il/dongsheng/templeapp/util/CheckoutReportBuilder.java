@@ -29,6 +29,7 @@ public final class CheckoutReportBuilder {
     private static final double PAGE_HEIGHT = 1123;
     private static final double CONTENT_WIDTH = 714;
     private static final int INCOME_ROWS_PER_PAGE = 23;
+    private static final int DETAIL_ROWS_PER_PAGE = 30;
     private static final int INCOME_SUMMARY_ROWS_PER_PAGE = 28;
     private static final int SUPPLEMENT_ROWS_PER_PAGE = 22;
     private static final int AUDIT_ROWS_PER_PAGE = 25;
@@ -46,13 +47,19 @@ public final class CheckoutReportBuilder {
             Map<String, String> categoryNames
     ) {
         List<Donation> rows = sortDonations(donations);
-        int pageCount = Math.max(1, pageCount(rows.size(), INCOME_ROWS_PER_PAGE));
-//        int totalAmount = rows.stream().mapToInt(CheckoutReportBuilder::incomeAmount).sum();
+        int totalAmount = rows.stream().mapToInt(CheckoutReportBuilder::incomeAmount).sum();
+        int pageCount = Math.max(1, pageCount(rows.size() + 1, DETAIL_ROWS_PER_PAGE));
         List<Region> pages = new ArrayList<>();
+        int from = 0;
 
         for (int pageIndex = 0; pageIndex < pageCount; pageIndex++) {
-            int from = pageIndex * INCOME_ROWS_PER_PAGE;
-            int to = Math.min(rows.size(), from + INCOME_ROWS_PER_PAGE);
+            int remainingRows = rows.size() - from;
+            int remainingPages = pageCount - pageIndex - 1;
+            int pageCapacity = pageIndex == pageCount - 1
+                    ? DETAIL_ROWS_PER_PAGE - 1
+                    : DETAIL_ROWS_PER_PAGE;
+            int rowCount = Math.min(pageCapacity, Math.max(0, remainingRows - remainingPages));
+            int to = from + rowCount;
             VBox page = createIncomePage(TEMPLE_NAME + "　收入明細表");
             page.getChildren().add(incomeRow(
                     new String[]{"收據編號", "金    額", "日    期", "款項類別", "姓    名", "經辦人", "摘    要"},
@@ -80,10 +87,11 @@ public final class CheckoutReportBuilder {
                         1
                 ));
             }
-//            if (pageIndex == pageCount - 1) {
-//                page.getChildren().add(incomeTotalRow("總　  計", totalAmount, 90));
-//            }
+            if (pageIndex == pageCount - 1) {
+                page.getChildren().add(incomeTotalRow("總　  計", totalAmount, 90));
+            }
             pages.add(page);
+            from = to;
         }
         return pages;
     }

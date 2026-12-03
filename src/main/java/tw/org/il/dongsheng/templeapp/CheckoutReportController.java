@@ -38,6 +38,7 @@ public class CheckoutReportController {
         String today = currentRocDate();
         startDateField.setText(today);
         endDateField.setText(today);
+        operatorField.setText(AuthSession.getCurrentOperatorName());
 
         SQLiteDatabaseManager manager = SQLiteDatabaseManager.getInstance();
         dictionaryRepository = new SQLiteDictionaryRepository(manager);
@@ -57,6 +58,8 @@ public class CheckoutReportController {
         try {
             List<AppUser> users = authRepository.findAllUsers().stream()
                     .filter(AppUser::isEnabled)
+                    .filter(user -> AuthSession.canManageSystem()
+                            || !"ADMIN".equalsIgnoreCase(user.getRoleCode()))
                     .toList();
             ListView<AppUser> listView = new ListView<>(FXCollections.observableArrayList(users));
             listView.setPrefSize(220, 280);
@@ -136,13 +139,14 @@ public class CheckoutReportController {
 
         try {
             ReportData data = loadReportData(startDate, endDate, operator, receiptNo);
-            if (data.donations().isEmpty()) {
+            List<Donation> reportDonations = data.donations();
+            if (reportDonations.isEmpty()) {
                 AlertDialog.showInfo("TITLE", "查無指定條件內的點燈或中元普渡結帳資料");
                 return;
             }
             List<? extends javafx.scene.layout.Region> pages = switch (kind) {
                 case DETAIL -> CheckoutReportBuilder.buildIncomeDetailPages(
-                        data.donations(), data.membersById(), data.categoryNames()
+                        reportDonations, data.membersById(), data.categoryNames()
                 );
                 case CLASSIFICATION -> CheckoutReportBuilder.buildClassificationPages(
                         data.membersById(), data.donations(), data.categoryNames
@@ -192,18 +196,21 @@ public class CheckoutReportController {
 
         Set<String> expenseCategoryIds = categoryItems.stream()
                 .filter(item -> "-".equals(item.getDirection()))
-                .map(DictionaryItem::getId)
-                .map(String::valueOf)
+                .flatMap(item -> java.util.stream.Stream.of(
+                        String.valueOf(item.getId()), item.getCode()
+                ))
+                .filter(value -> value != null && !value.isBlank())
                 .collect(Collectors.toCollection(LinkedHashSet::new));
-        Map<String, String> categoryNames = categoryItems.stream()
-                .collect(Collectors.toMap(
-                        item -> String.valueOf(item.getId()),
-                        DictionaryItem::getName,
-                        (left, right) -> left,
-                        LinkedHashMap::new
-                ));
+        Map<String, String> categoryNames = new LinkedHashMap<>();
+        for (DictionaryItem item : categoryItems) {
+            categoryNames.putIfAbsent(String.valueOf(item.getId()), item.getName());
+            if (item.getCode() != null && !item.getCode().isBlank()) {
+                categoryNames.putIfAbsent(item.getCode(), item.getName());
+            }
+        }
 
         List<Donation> donations = donationRepository.findAll(startDate, endDate, receiptNo, operator).stream()
+                .filter(CheckoutReportController::hasReceiptNo)
                 .filter(donation -> !expenseCategoryIds.contains(donation.getDonateType()))
                 .sorted(Comparator
                         .comparing(
@@ -288,6 +295,7 @@ public class CheckoutReportController {
                     .distinct()
                     .toList();
             Map<Integer, Donation> donationsById = donationRepository.findByIds(donationIds, receiptNo).stream()
+                    .filter(CheckoutReportController::hasReceiptNo)
                     .collect(Collectors.toMap(
                             Donation::getId,
                             Function.identity(),
@@ -351,6 +359,12 @@ public class CheckoutReportController {
                         SQLiteDonationRepository.AUDIT_ACTION_RECEIPT_SUPPLEMENT, startDate, endDate, receiptNo, operator
                 );
             };
+            records = records.stream()
+                    .filter(record -> hasReceiptNo(record.beforeDonation())
+                            || hasReceiptNo(record.afterDonation())
+                            || (record.supplementReceiptNo() != null
+                                    && !record.supplementReceiptNo().isBlank()))
+                    .toList();
             Map<String, String> categoryNames = loadAllDonationCategoryNames();
             List<? extends javafx.scene.layout.Region> pages = switch (kind) {
                 case DELETE -> LightReportBuilder.buildDonationDeleteAuditPages(
@@ -377,12 +391,18 @@ public class CheckoutReportController {
         categoryItems.addAll(dictionaryRepository.findItemsByType(
                 SQLiteDictionaryRepository.TYPE_DONATION_GHOST
         ));
-        return categoryItems.stream().collect(Collectors.toMap(
-                item -> String.valueOf(item.getId()),
-                DictionaryItem::getName,
-                (left, right) -> left,
-                LinkedHashMap::new
-        ));
+        Map<String, String> categoryNames = new LinkedHashMap<>();
+        for (DictionaryItem item : categoryItems) {
+            categoryNames.putIfAbsent(String.valueOf(item.getId()), item.getName());
+            if (item.getCode() != null && !item.getCode().isBlank()) {
+                categoryNames.putIfAbsent(item.getCode(), item.getName());
+            }
+        }
+        return categoryNames;
+    }
+
+    private static boolean hasReceiptNo(Donation donation) {
+        return donation != null && donation.getReceiptNo() != null && !donation.getReceiptNo().isBlank();
     }
 
     private enum ReportKind {
