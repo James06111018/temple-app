@@ -32,6 +32,12 @@
                   style="-fx-background-color: #d8f0ff; -fx-border-color: #9ab7c8; -fx-border-width: 2;">
                 <Label text="圖片位置" layoutX="225" layoutY="128" style="-fx-text-fill: #666;" />
             </Pane>
+
+            <Hyperlink text="操作說明" onAction="#onOpenUserGuide"
+                       AnchorPane.rightAnchor="24.0" AnchorPane.topAnchor="14.0"
+                       style="-fx-font-size: 14;" />
+            <Label fx:id="versionLabel" text="版本" AnchorPane.rightAnchor="24.0" AnchorPane.bottomAnchor="12.0"
+                   style="-fx-text-fill: #666; -fx-font-size: 12;" />
         </AnchorPane>
     </center>
 </BorderPane>

@@ -2,6 +2,8 @@ package tw.org.il.dongsheng.templeapp.repository.sqlite;
 
 import tw.org.il.dongsheng.templeapp.model.LightNumberRecord;
 import tw.org.il.dongsheng.templeapp.model.LightRegistrationReportRow;
+import tw.org.il.dongsheng.templeapp.model.LightMember;
+import tw.org.il.dongsheng.templeapp.util.MemberCalendar;
 
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -475,6 +477,141 @@ public class SQLiteLightNumberRepository {
         return updateStatuses(ids, STATUS_UNUSED, "RESTORE", changedBy, "已刪除轉未使用");
     }
 
+    public AnnualClearResult clearAnnual(String managementType, int rocYear, String changedBy) throws SQLException {
+        if (!List.of("TAI_SUI", "LIGHT", "NUMBER").contains(managementType)) {
+            throw new IllegalArgumentException("不支援的年度清檔資料類型：" + managementType);
+        }
+        createTable();
+        new SQLiteHouseholdLightRepository(databaseManager).createTable();
+
+        List<AssignedInventoryNumber> assignedNumbers = new ArrayList<>();
+        List<HouseholdRegistration> householdRegistrations = new ArrayList<>();
+        try (Connection connection = databaseManager.getConnection()) {
+            connection.setAutoCommit(false);
+            try {
+                try (PreparedStatement select = connection.prepareStatement("""
+                        SELECT id, light_type, serial_number
+                        FROM light_numbers
+                        WHERE management_type = ? AND status = 'A'
+                        ORDER BY light_type, serial_number
+                        """)) {
+                    select.setString(1, managementType);
+                    try (ResultSet resultSet = select.executeQuery()) {
+                        while (resultSet.next()) {
+                            assignedNumbers.add(new AssignedInventoryNumber(
+                                    resultSet.getInt("id"),
+                                    resultSet.getString("light_type"),
+                                    resultSet.getInt("serial_number")
+                            ));
+                        }
+                    }
+                }
+                try (PreparedStatement select = connection.prepareStatement("""
+                        SELECT h.id, h.member_id, h.light_type_id, h.light_no
+                        FROM household_light_records h
+                        WHERE h.roc_year = ?
+                          AND COALESCE(h.is_deleted, 0) = 0
+                          AND h.light_no IN (
+                              SELECT ln.light_type || printf('%05d', ln.serial_number)
+                              FROM light_numbers ln
+                              WHERE ln.management_type = ?
+                          )
+                        ORDER BY h.id
+                        """)) {
+                    select.setInt(1, rocYear);
+                    select.setString(2, managementType);
+                    try (ResultSet resultSet = select.executeQuery()) {
+                        while (resultSet.next()) {
+                            householdRegistrations.add(new HouseholdRegistration(
+                                    resultSet.getInt("id"),
+                                    resultSet.getInt("member_id"),
+                                    resultSet.getInt("light_type_id"),
+                                    resultSet.getString("light_no")
+                            ));
+                        }
+                    }
+                }
+
+                String releaseSql = """
+                        UPDATE light_numbers
+                        SET member_id = NULL,
+                            principal_name = NULL,
+                            status = 'N',
+                            updated_by = ?,
+                            updated_at = CURRENT_TIMESTAMP,
+                            registered_at = NULL,
+                            deleted_by = NULL,
+                            deleted_at = NULL
+                        WHERE id = ? AND status = 'A'
+                        """;
+                try (PreparedStatement update = connection.prepareStatement(releaseSql)) {
+                    for (AssignedInventoryNumber light : assignedNumbers) {
+                        update.setString(1, changedBy);
+                        update.setInt(2, light.id());
+                        if (update.executeUpdate() > 0) {
+                            saveAudit(connection, light.id(), "ANNUAL_CLEAR", "A", "N", changedBy,
+                                    managementType + " " + light.displayNumber() + "，民國 " + rocYear + " 年度清檔");
+                        }
+                    }
+                }
+
+                String clearHouseholdSql = """
+                        UPDATE household_light_records
+                        SET is_deleted = 1,
+                            deleted_by = ?,
+                            deleted_at = CURRENT_TIMESTAMP,
+                            updated_by = ?,
+                            updated_at = CURRENT_TIMESTAMP,
+                            light_no = NULL
+                        WHERE id = ? AND COALESCE(is_deleted, 0) = 0
+                        """;
+                try (PreparedStatement update = connection.prepareStatement(clearHouseholdSql);
+                     PreparedStatement audit = connection.prepareStatement("""
+                             INSERT INTO household_light_audits
+                                 (target_table, target_id, action, changed_by, note)
+                             VALUES ('household_light_records', ?, 'ANNUAL_CLEAR', ?, ?)
+                             """)) {
+                    for (HouseholdRegistration registration : householdRegistrations) {
+                        update.setString(1, changedBy);
+                        update.setString(2, changedBy);
+                        update.setInt(3, registration.id());
+                        if (update.executeUpdate() > 0) {
+                            audit.setInt(1, registration.id());
+                            audit.setString(2, changedBy);
+                            audit.setString(3, managementType + " 年度清檔：民國 " + rocYear + " 年，信眾 "
+                                    + registration.memberId() + "，燈號 " + registration.lightNumber()
+                                    + "，燈種 " + registration.lightTypeId());
+                            audit.executeUpdate();
+                        }
+                    }
+                }
+                saveAudit(connection, null, "ANNUAL_CLEAR", null, null, changedBy,
+                        managementType + " 民國 " + rocYear + " 年度清檔完成：釋放 "
+                                + assignedNumbers.size() + " 個編號，標記刪除 "
+                                + householdRegistrations.size() + " 筆信眾登記");
+                connection.commit();
+                return new AnnualClearResult(assignedNumbers.size(), householdRegistrations.size());
+            } catch (SQLException ex) {
+                connection.rollback();
+                throw ex;
+            } finally {
+                connection.setAutoCommit(true);
+            }
+        }
+    }
+
+    public record AnnualClearResult(int releasedNumberCount, int clearedHouseholdRegistrations) {
+    }
+
+    private record AssignedInventoryNumber(int id, String lightType, int serialNumber) {
+        private String displayNumber() {
+            return lightType + String.format("%05d", serialNumber);
+        }
+    }
+
+    private record HouseholdRegistration(int id, int memberId, int lightTypeId, String lightNumber) {
+    }
+
     public int softDeleteEndingInFour(
             String managementType,
             String lightType,
@@ -655,7 +792,7 @@ public class SQLiteLightNumberRepository {
                 SELECT ln.light_type || printf('%05d', ln.serial_number) AS light_number,
                        ln.member_id,
                        COALESCE(NULLIF(TRIM(m.name), ''), ln.principal_name, '') AS member_name,
-                       m.gender, m.birth_date, m.lunar_birth_date, m.age, m.zodiac, m.zodiac_year,
+                       m.gender, m.birth_date, m.lunar_birth_date, m.zodiac, m.zodiac_year,
                        m.birth_time, m.address,
                        COALESCE(ln.registered_at, ln.updated_at, ln.created_at) AS registration_date
                 FROM light_numbers ln
@@ -686,7 +823,7 @@ public class SQLiteLightNumberRepository {
                 SELECT %s AS light_number,
                        d.member_id,
                        m.name AS member_name,
-                       m.gender, m.birth_date, m.lunar_birth_date, m.age, m.zodiac, m.zodiac_year,
+                       m.gender, m.birth_date, m.lunar_birth_date, m.zodiac, m.zodiac_year,
                        m.birth_time, m.address,
                        d.donate_date AS registration_date
                 FROM donations d
@@ -709,7 +846,7 @@ public class SQLiteLightNumberRepository {
                 SELECT h.light_no AS light_number,
                        h.member_id,
                        m.name AS member_name,
-                       m.gender, m.birth_date, m.lunar_birth_date, m.age, m.zodiac, m.zodiac_year,
+                       m.gender, m.birth_date, m.lunar_birth_date, m.zodiac, m.zodiac_year,
                        m.birth_time, m.address,
                        h.created_at AS registration_date
                 FROM household_light_records h
@@ -736,17 +873,20 @@ public class SQLiteLightNumberRepository {
         int memberIdValue = resultSet.getInt("member_id");
         Integer memberId = resultSet.wasNull() ? null : memberIdValue;
         LocalDate registrationDate = parseDate(resultSet.getString("registration_date"));
+        String birthDate = clean(resultSet.getString("birth_date"));
+        String lunarBirthDate = clean(resultSet.getString("lunar_birth_date"));
+        String birthTime = clean(resultSet.getString("birth_time"));
         LightRegistrationReportRow row = new LightRegistrationReportRow(
                 lightNumber,
                 memberId,
                 clean(resultSet.getString("member_name")),
                 clean(resultSet.getString("gender")),
-                clean(resultSet.getString("birth_date")),
-                clean(resultSet.getString("lunar_birth_date")),
-                nullableInteger(resultSet, "age"),
+                birthDate,
+                lunarBirthDate,
+                calculateTraditionalAge(birthDate, lunarBirthDate, birthTime),
                 clean(resultSet.getString("zodiac")),
                 clean(resultSet.getString("zodiac_year")),
-                clean(resultSet.getString("birth_time")),
+                birthTime,
                 clean(resultSet.getString("address")),
                 registrationDate
         );
@@ -755,9 +895,13 @@ public class SQLiteLightNumberRepository {
         rows.putIfAbsent(key, row);
     }
 
-    private Integer nullableInteger(ResultSet resultSet, String column) throws SQLException {
-        int value = resultSet.getInt(column);
-        return resultSet.wasNull() ? null : value;
+    private Integer calculateTraditionalAge(String birthDate, String lunarBirthDate, String birthTime) {
+        LightMember member = new LightMember();
+        member.setBirthDate(birthDate);
+        member.setLunarBirthDate(lunarBirthDate);
+        member.setBirthTime(birthTime);
+        MemberCalendar.populateDerivedFields(member);
+        return member.getAge();
     }
 
     private LocalDate parseDate(String value) {

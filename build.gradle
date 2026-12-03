@@ -14,6 +14,10 @@ processResources {
     filesMatching("**/settings.properties") {
         expand(version: project.version)
     }
+    from("docs") {
+        include "操作手冊_一般人員版.html"
+        into "docs"
+    }
 }
 
 repositories {

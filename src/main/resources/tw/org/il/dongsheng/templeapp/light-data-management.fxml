@@ -48,7 +48,7 @@
                 <Label fx:id="recordCountLabel" text="總筆數：0" />
 
                 <HBox spacing="18" alignment="CENTER_LEFT">
-                    <VBox prefWidth="595" style="-fx-border-color: #999;">
+                    <VBox prefWidth="640" style="-fx-border-color: #999;">
                         <Label fx:id="managementTitleLabel" text="燈號管理" alignment="CENTER" maxWidth="Infinity"
                                style="-fx-background-color: #008b8b; -fx-text-fill: white; -fx-padding: 4;" />
                         <HBox spacing="8" alignment="CENTER_LEFT" style="-fx-background-color: #ffff66; -fx-padding: 18 10;">
@@ -66,7 +66,7 @@
                         </HBox>
                     </VBox>
                     <Button fx:id="annualClearButton" text="太歲年度清檔" styleClass="btn-pink"
-                            prefWidth="138" prefHeight="58" onAction="#onPlaceholderAction" />
+                            prefWidth="138" prefHeight="58" onAction="#onAnnualClear" />
                 </HBox>
                 </VBox>
 

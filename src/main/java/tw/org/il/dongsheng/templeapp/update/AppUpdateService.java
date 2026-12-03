@@ -119,6 +119,24 @@ public final class AppUpdateService {
         return 0;
     }
 
+    public static boolean requiresMandatoryUpdate(String currentVersion, String latestVersion) {
+        int[] current = numericVersionParts(currentVersion);
+        int[] latest = numericVersionParts(latestVersion);
+        if (current[0] != latest[0] || current[1] != latest[1]) {
+            return true;
+        }
+        return latest[2] - current[2] > 5;
+    }
+
+    private static int[] numericVersionParts(String version) {
+        String[] parts = normalizeVersion(version).split("\\.");
+        int[] values = new int[3];
+        for (int i = 0; i < Math.min(parts.length, values.length); i++) {
+            values[i] = parsePart(parts[i]);
+        }
+        return values;
+    }
+
     private static String normalizeVersion(String version) {
         if (version == null) {
             return "0";

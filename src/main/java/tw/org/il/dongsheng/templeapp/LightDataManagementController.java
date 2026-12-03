@@ -115,6 +115,59 @@ public class LightDataManagementController {
     }
 
     @FXML
+    private void onAnnualClear() {
+        Tab selectedTab = managementTabs.getSelectionModel().getSelectedItem();
+        if (selectedTab == spareTab) {
+            return;
+        }
+        String managementType = currentManagementType();
+        String categoryName = switch (managementType) {
+            case "TAI_SUI" -> "太歲燈號";
+            case "LIGHT" -> "點燈號";
+            case "NUMBER" -> "編號";
+            default -> "資料";
+        };
+        String clearTitle = categoryName + "年度清檔";
+
+        int rocYear;
+        try {
+            rocYear = Integer.parseInt(Util.currentRocDate().split("\\.")[0]);
+        } catch (RuntimeException ex) {
+            AlertDialog.showError(clearTitle, "無法判斷目前年度。");
+            return;
+        }
+        if (!AlertDialog.showConfirm(
+                clearTitle,
+                "確定將民國 " + rocYear + " 年度已登記的" + categoryName + "改為未登記嗎？\n"
+                        + "本年度信眾登記會標記刪除，異動記錄會保留。"
+        )) {
+            return;
+        }
+
+        try {
+            SQLiteLightNumberRepository.AnnualClearResult result = lightNumberRepository.clearAnnual(
+                    managementType,
+                    rocYear,
+                    AuthSession.getCurrentOperatorName()
+            );
+            if (Util.isBlank(selectedLightType())) {
+                recordTable.getItems().clear();
+                recordCountLabel.setText("總筆數：0");
+            } else {
+                onSearch();
+            }
+            AlertDialog.showInfo(
+                    clearTitle,
+                    "已將 " + result.releasedNumberCount() + " 筆已登記" + categoryName + "改為未使用，並將 "
+                            + result.clearedHouseholdRegistrations() + " 筆本年度信眾登記標記刪除。\n"
+                            + "異動記錄已保留。"
+            );
+        } catch (SQLException ex) {
+            AlertDialog.showError(clearTitle, "清檔失敗，資料未完成變更：" + ex.getMessage());
+        }
+    }
+
+    @FXML
     private void onSearch() {
         String lightType = selectedLightType();
         if (Util.isBlank(lightType)) {

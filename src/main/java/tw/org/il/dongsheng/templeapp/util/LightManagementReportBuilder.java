@@ -65,7 +65,7 @@ public final class LightManagementReportBuilder {
 
             // TITLE
             addVerticalCentered(canvas, "安奉值年太歲疏文", 1030, 32);
-            addHorizontal(canvas, chineseDigits(row.lightNumber()), 970, 680, 28);
+            addHorizontal(canvas, safe(row.lightNumber()), 970, 680, 28);
 
             addVertical(canvas, "伏  以", 950, 126, 20);
             addVertical(canvas, "太歲慈光  兆民咸沾膏澤", 915, 58, 20);
@@ -159,7 +159,7 @@ public final class LightManagementReportBuilder {
                 String[] values = row == null
                         ? new String[]{"", "", "", "", ""}
                         : new String[]{
-                                chineseNumber(dataIndex + 1),
+                                String.valueOf(dataIndex + 1),
                                 chineseDigits(row.name()),
                                 lightPrayerBirthText(row),
                                 row.age() == null ? "" : chineseNumber(row.age()) + "\n歲",
