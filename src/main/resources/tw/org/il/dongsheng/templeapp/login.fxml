@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 
 <?import javafx.scene.control.*?>
+<?import javafx.scene.image.*?>
 <?import javafx.scene.layout.*?>
 
 <BorderPane prefWidth="1160" prefHeight="390"
@@ -30,7 +31,11 @@
 
             <Pane layoutX="465" layoutY="16" prefWidth="545" prefHeight="290"
                   style="-fx-background-color: #d8f0ff; -fx-border-color: #9ab7c8; -fx-border-width: 2;">
-                <Label text="圖片位置" layoutX="225" layoutY="128" style="-fx-text-fill: #666;" />
+                <ImageView fitWidth="541" fitHeight="286" layoutX="2" layoutY="2" preserveRatio="false" smooth="true">
+                    <image>
+                        <Image url="@temple_login.jpg" />
+                    </image>
+                </ImageView>
             </Pane>
 
             <Hyperlink text="操作說明" onAction="#onOpenUserGuide"

@@ -198,7 +198,7 @@ public class PeopleStatisticsController {
         }
         return new PeopleStatisticsRow(
                 member.getId(),
-                normalized(member.getName()),
+                normalized(member.getDisplayName()),
                 fullAddress(member),
                 normalized(member.getPhone()),
                 normalized(member.getZipCode()),

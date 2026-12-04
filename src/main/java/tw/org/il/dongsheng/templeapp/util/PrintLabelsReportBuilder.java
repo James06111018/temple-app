@@ -93,7 +93,7 @@ public final class PrintLabelsReportBuilder {
             Pane page = createPage();
             addText(page, safe(member.getZipCode()), 170, 755, 430, 28, 17, Pos.CENTER_LEFT, true);
             addText(page, fullAddress(member), 170, 785, 470, 34, 17, Pos.CENTER_LEFT, true);
-            addText(page, safe(member.getName()), 205, 845, 260, 50, 28, Pos.CENTER_LEFT, true);
+            addText(page, safe(member.getDisplayName()), 205, 845, 260, 50, 28, Pos.CENTER_LEFT, true);
             addText(page, "大德", 500, 845, 105, 50, 25, Pos.CENTER, true);
             addText(page, "*" + memberId(member) + "*", 496, 900, 110, 24, 12, Pos.CENTER, true);
             addText(page, memberId(member), 496, 922, 110, 18, 9, Pos.CENTER, false);
@@ -153,7 +153,7 @@ public final class PrintLabelsReportBuilder {
         addText(cell, safe(member.getZipCode()), 0, 5, 90, 26, 16, Pos.CENTER_LEFT, true);
         addText(cell, "*" + memberId(member) + "*", width - 132, 5, 122, 26, 16, Pos.CENTER_RIGHT, true);
         addText(cell, fullAddress(member), 0, 31, width - 8, 34, 16, Pos.TOP_LEFT, true);
-        addText(cell, safe(member.getName()), 0, 70, width - 132, 42, 25, Pos.CENTER_LEFT, true);
+        addText(cell, safe(member.getDisplayName()), 0, 70, width - 132, 42, 25, Pos.CENTER_LEFT, true);
         addText(cell, "大德", width - 126, 72, 112, 32, 22, Pos.CENTER, true);
         addText(cell, memberId(member), width - 126, 105, 112, 20, 10, Pos.CENTER, false);
         return cell;
@@ -193,7 +193,7 @@ public final class PrintLabelsReportBuilder {
         );
         addVerticalCharacters(
                 content,
-                safe(member.getName()),
+                safe(member.getDisplayName()),
                 2,
                 addressY,
                 contentWidth * 0.46,
@@ -293,7 +293,7 @@ public final class PrintLabelsReportBuilder {
 
     private static void addRosterRow(Pane page, LightMember member, double y) {
         addText(page, memberId(member), 48, y, 90, 25, 15, Pos.CENTER_LEFT, true);
-        addText(page, safe(member.getName()), 142, y, 135, 25, 15, Pos.CENTER_LEFT, true);
+        addText(page, safe(member.getDisplayName()), 142, y, 135, 25, 15, Pos.CENTER_LEFT, true);
         addText(page, fullAddress(member), 278, y, 320, 25, 15, Pos.CENTER_LEFT, true);
         addText(page, safe(member.getPhone()), 602, y, 145, 25, 15, Pos.CENTER_LEFT, true);
     }
@@ -365,7 +365,7 @@ public final class PrintLabelsReportBuilder {
         }
         return members.stream()
                 .filter(member -> member != null && member.getId() != null)
-                .filter(member -> !safe(member.getName()).isBlank())
+                .filter(member -> !safe(member.getDisplayName()).isBlank())
                 .toList();
     }
 

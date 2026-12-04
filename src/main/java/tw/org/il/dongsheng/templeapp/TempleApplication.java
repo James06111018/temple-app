@@ -83,12 +83,12 @@ public class TempleApplication extends Application {
         Parent root = fxmlLoader.load();
 
         var visualBounds = Screen.getPrimary().getVisualBounds();
-        double initialWidth = Math.min(1200, Math.max(800, visualBounds.getWidth() - 40));
+        double initialWidth = Math.min(1230, Math.max(800, visualBounds.getWidth() - 40));
         double initialHeight = Math.min(800, Math.max(600, visualBounds.getHeight() - 40));
         Scene scene = new Scene(root, initialWidth, initialHeight, Color.WHITE);
         stage.setTitle(bundle.getString("app.title"));
         stage.setScene(scene);
-        stage.setMaximized(true);
+        stage.centerOnScreen();
 //        stage.setMinHeight(1000);
 //        stage.setMinWidth(700);
         stage.setOnCloseRequest(event -> {

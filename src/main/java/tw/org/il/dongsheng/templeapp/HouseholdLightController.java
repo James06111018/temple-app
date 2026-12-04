@@ -170,7 +170,7 @@ public class HouseholdLightController {
 
         TableColumn<HouseholdLightRow, String> markerColumn = textColumn("", 28, row -> "");
         TableColumn<HouseholdLightRow, String> idColumn = textColumn("電腦編號", 92, row -> Util.stringFormat(row.member().getId()));
-        TableColumn<HouseholdLightRow, String> nameColumn = textColumn("姓名", 104, row -> row.member().getName());
+        TableColumn<HouseholdLightRow, String> nameColumn = textColumn("姓名", 104, row -> row.member().getDisplayName());
         TableColumn<HouseholdLightRow, String> zodiacColumn = textColumn("生肖", 54, row -> row.member().getZodiac());
         TableColumn<HouseholdLightRow, String> ageColumn = textColumn("年齡", 54, row -> row.member().getAge() == null ? "" : String.valueOf(row.member().getAge()));
 

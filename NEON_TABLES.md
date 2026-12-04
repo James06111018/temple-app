@@ -231,6 +231,32 @@ These tables support reporting, classification, and user-facing maintenance scre
 - `changed_at`
 - `snapshot`
 
+### `donation_audits`
+
+- `id`
+- `donation_id`
+- `member_id`
+- `action`
+- `changed_by`
+- `changed_at`
+- `snapshot`
+- `member_name_at_change`
+- `before_recorded`
+- `before_receipt_no`
+- `before_donate_date`
+- `before_amount`
+- `before_donate_type`
+- `before_creator`
+- `after_recorded`
+- `after_receipt_no`
+- `after_donate_date`
+- `after_amount`
+- `after_donate_type`
+- `after_creator`
+- `reason`
+- `supplement_receipt_no`
+- `sync_uuid`
+
 ### `light_numbers`
 
 - `id`

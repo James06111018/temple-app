@@ -13,6 +13,7 @@ public final class SQLiteAuxiliarySyncRepository {
     private static final List<String> AUDIT_TABLES = List.of(
             "app_user_audits",
             "dictionary_audits",
+            "donation_audits",
             "donation_supplement_audits",
             "household_light_audits",
             "light_number_audits",
@@ -27,6 +28,7 @@ public final class SQLiteAuxiliarySyncRepository {
     }
 
     public void ensureSyncUuids() throws SQLException {
+        new SQLiteDonationRepository(databaseManager).createTable();
         try (Connection connection = databaseManager.getConnection()) {
             connection.setAutoCommit(false);
             try {

@@ -106,6 +106,8 @@ public class SQLiteDonationRepository implements DonationRepository {
             addAuditColumnIfMissing(connection, "after_creator", "TEXT");
             addAuditColumnIfMissing(connection, "reason", "TEXT");
             addAuditColumnIfMissing(connection, "supplement_receipt_no", "TEXT");
+            addAuditColumnIfMissing(connection, "sync_uuid", "TEXT");
+            statement.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_donation_audits_sync_uuid ON donation_audits(sync_uuid)");
         }
     }
 

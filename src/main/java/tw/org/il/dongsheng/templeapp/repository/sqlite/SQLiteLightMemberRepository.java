@@ -85,8 +85,8 @@ public class SQLiteLightMemberRepository implements LightMemberRepository {
         String sql = "INSERT INTO " + TABLE_NAME + " (" +
                 "name, phone, city, dist, address, zip_code, birth_date, lunar_birth_date, age, zodiac, zodiac_year, " +
                 "birth_time, note, contact_person, id_number, sort_order, ding, kou, is_mail, gender" +
-                ", uuid, updated_at, deleted_at, version, device_id, sync_status, created_at" +
-                ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+                ", uuid, updated_at, deleted_at, version, device_id, sync_status, created_at, is_deleted" +
+                ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
 
         try (Connection connection = databaseManager.getConnection();
              PreparedStatement statement = connection.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
@@ -94,6 +94,7 @@ public class SQLiteLightMemberRepository implements LightMemberRepository {
             applySyncDefaults(member);
             setSyncFields(statement, member);
             statement.setString(27, member.getCreatedAt());
+            statement.setObject(28, member.getIsDeleted() == null ? 0 : member.getIsDeleted());
             statement.executeUpdate();
 
             try (ResultSet generatedKeys = statement.getGeneratedKeys()) {
@@ -115,8 +116,8 @@ public class SQLiteLightMemberRepository implements LightMemberRepository {
                 "name = ?, phone = ?, city = ?, dist = ?, address = ?, zip_code = ?, birth_date = ?, lunar_birth_date = ?, age = ?, " +
                 "zodiac = ?, zodiac_year = ?, birth_time = ?, note = ?, contact_person = ?, id_number = ?, sort_order = ?, " +
                 "ding = ?, kou = ?, is_mail = ?, gender = ? " +
-                ", updated_at = ?, deleted_at = ?, version = ?, device_id = ?, sync_status = ?" +
-                "WHERE id = ? AND COALESCE(is_deleted, 0) = 0";
+                ", updated_at = ?, deleted_at = ?, version = ?, device_id = ?, sync_status = ?, is_deleted = ? " +
+                "WHERE id = ? AND COALESCE(is_deleted, 0) != 1";
 
         Optional<LightMember> before = findById(member.getId());
         boolean firstSaveOfReservedMember = before.map(existing ->
@@ -128,14 +129,15 @@ public class SQLiteLightMemberRepository implements LightMemberRepository {
             bumpSyncVersion(member);
             if (firstSaveOfReservedMember) member.setUpdatedAt(before.orElseThrow().getCreatedAt());
             setSyncFields(statement, member);
-            statement.setObject(27, member.getId());
+            statement.setObject(27, member.getIsDeleted() == null ? 0 : member.getIsDeleted());
+            statement.setObject(28, member.getId());
             return statement.executeUpdate() > 0;
         }
     }
 
     @Override
     public boolean deleteById(int id) throws SQLException {
-        String sql = "UPDATE " + TABLE_NAME + " SET is_deleted = 1, deleted_at = ?, updated_at = ?, version = COALESCE(version, 1) + 1, sync_status = 'deleted' WHERE id = ? AND COALESCE(is_deleted, 0) = 0";
+        String sql = "UPDATE " + TABLE_NAME + " SET is_deleted = 1, deleted_at = ?, updated_at = ?, version = COALESCE(version, 1) + 1, sync_status = 'deleted' WHERE id = ? AND COALESCE(is_deleted, 0) != 1";
 
         try (Connection connection = databaseManager.getConnection();
             PreparedStatement statement = connection.prepareStatement(sql)) {
@@ -171,7 +173,7 @@ public class SQLiteLightMemberRepository implements LightMemberRepository {
         }
         String updateSql = "UPDATE " + TABLE_NAME + " SET " + assignments
                 + ", updated_at = ?, version = COALESCE(version, 1) + 1, sync_status = 'dirty'"
-                + " WHERE id = ? AND COALESCE(is_deleted, 0) = 0";
+                + " WHERE id = ? AND COALESCE(is_deleted, 0) != 1";
 
         try (Connection connection = databaseManager.getConnection()) {
             boolean originalAutoCommit = connection.getAutoCommit();
@@ -243,7 +245,7 @@ public class SQLiteLightMemberRepository implements LightMemberRepository {
 
     @Override
     public Optional<LightMember> findById(int id) throws SQLException {
-        String sql = "SELECT * FROM " + TABLE_NAME + " WHERE id = ? AND COALESCE(is_deleted, 0) = 0";
+        String sql = "SELECT * FROM " + TABLE_NAME + " WHERE id = ? AND COALESCE(is_deleted, 0) != 1";
 
         try (Connection connection = databaseManager.getConnection();
              PreparedStatement statement = connection.prepareStatement(sql)) {
@@ -264,7 +266,7 @@ public class SQLiteLightMemberRepository implements LightMemberRepository {
         String operator = direction < 0 ? "<" : ">";
         String order = direction < 0 ? "DESC" : "ASC";
         String sql = "SELECT * FROM " + TABLE_NAME
-                + " WHERE id " + operator + " ? AND COALESCE(is_deleted, 0) = 0"
+                + " WHERE id " + operator + " ? AND COALESCE(is_deleted, 0) != 1"
                 + " ORDER BY id " + order + " LIMIT 1";
         try (Connection connection = databaseManager.getConnection();
              PreparedStatement statement = connection.prepareStatement(sql)) {
@@ -277,7 +279,7 @@ public class SQLiteLightMemberRepository implements LightMemberRepository {
 
     @Override
     public Optional<LightMember> findByName(String name) throws SQLException {
-        String sql = "SELECT * FROM " + TABLE_NAME + " WHERE name = ? AND COALESCE(is_deleted, 0) = 0";
+        String sql = "SELECT * FROM " + TABLE_NAME + " WHERE name = ? AND COALESCE(is_deleted, 0) != 1";
 
         try (Connection connection = databaseManager.getConnection();
              PreparedStatement statement = connection.prepareStatement(sql)) {
@@ -295,7 +297,7 @@ public class SQLiteLightMemberRepository implements LightMemberRepository {
     @Override
     public List<LightMember> search(String id, String name, String phone) throws SQLException {
         StringBuilder sql = new StringBuilder(
-                "SELECT * FROM " + TABLE_NAME + " WHERE COALESCE(is_deleted, 0) = 0"
+                "SELECT * FROM " + TABLE_NAME + " WHERE COALESCE(is_deleted, 0) != 1"
         );
         List<String> params = new ArrayList<>();
 
@@ -334,7 +336,7 @@ public class SQLiteLightMemberRepository implements LightMemberRepository {
     @Override
     public List<LightMember> findByAddress(String keyword, int limit, int offset) throws SQLException {
         String sql = "SELECT * FROM " + TABLE_NAME +
-                " WHERE address = ? AND COALESCE(is_deleted, 0) = 0 ORDER BY id DESC LIMIT ? OFFSET ?";
+                " WHERE address = ? AND COALESCE(is_deleted, 0) != 1 ORDER BY id DESC LIMIT ? OFFSET ?";
         List<LightMember> members = new ArrayList<>();
 
         try (Connection connection = databaseManager.getConnection();
@@ -356,7 +358,7 @@ public class SQLiteLightMemberRepository implements LightMemberRepository {
     @Override
     public int getMemberCount(String keyword) throws SQLException {
         String sql = "SELECT COUNT(1) AS count FROM " + TABLE_NAME +
-                " WHERE address = ? AND COALESCE(is_deleted, 0) = 0";
+                " WHERE address = ? AND COALESCE(is_deleted, 0) != 1";
         try (Connection connection = databaseManager.getConnection();
              PreparedStatement statement = connection.prepareStatement(sql)) {
             statement.setString(1, keyword);
@@ -372,7 +374,7 @@ public class SQLiteLightMemberRepository implements LightMemberRepository {
     @Override
     public List<LightMember> findAll() throws SQLException {
         String sql = "SELECT * FROM " + TABLE_NAME +
-                " WHERE COALESCE(is_deleted, 0) = 0 ORDER BY sort_order ASC, id ASC";
+                " WHERE COALESCE(is_deleted, 0) != 1 ORDER BY sort_order ASC, id ASC";
         List<LightMember> members = new ArrayList<>();
 
         try (Connection connection = databaseManager.getConnection();
@@ -429,7 +431,7 @@ public class SQLiteLightMemberRepository implements LightMemberRepository {
     @Override
     public List<Integer> findBlankNameIds() throws SQLException {
         String sql = "SELECT id FROM " + TABLE_NAME + """
-                 WHERE COALESCE(is_deleted, 0) = 0
+                 WHERE COALESCE(is_deleted, 0) != 1
                    AND COALESCE(TRIM(name), '') = ''
                    AND COALESCE(TRIM(phone), '') = ''
                    AND COALESCE(TRIM(city), '') = ''
@@ -518,7 +520,14 @@ public class SQLiteLightMemberRepository implements LightMemberRepository {
             member.setUuid(UUID.randomUUID().toString());
         }
         member.setUpdatedAt(Util.nowUtc());
-        member.setDeletedAt(null);
+        if (Integer.valueOf(2).equals(member.getIsDeleted())) {
+            if (member.getDeletedAt() == null || member.getDeletedAt().isBlank()) {
+                member.setDeletedAt(Util.nowUtc());
+            }
+        } else {
+            member.setIsDeleted(0);
+            member.setDeletedAt(null);
+        }
         if (member.getVersion() == null || member.getVersion() < 1) {
             member.setVersion(1);
         }
@@ -533,7 +542,14 @@ public class SQLiteLightMemberRepository implements LightMemberRepository {
     private void bumpSyncVersion(LightMember member) {
         member.setVersion(member.getVersion() == null ? 1 : member.getVersion() + 1);
         member.setUpdatedAt(Util.nowUtc());
-        member.setDeletedAt(null);
+        if (Integer.valueOf(2).equals(member.getIsDeleted())) {
+            if (member.getDeletedAt() == null || member.getDeletedAt().isBlank()) {
+                member.setDeletedAt(Util.nowUtc());
+            }
+        } else {
+            member.setIsDeleted(0);
+            member.setDeletedAt(null);
+        }
         if (member.getDeviceId() == null || member.getDeviceId().isBlank()) {
             member.setDeviceId("local");
         }
@@ -544,7 +560,7 @@ public class SQLiteLightMemberRepository implements LightMemberRepository {
             throws SQLException {
         String placeholders = String.join(",", java.util.Collections.nCopies(memberIds.size(), "?"));
         String sql = "SELECT * FROM " + TABLE_NAME
-                + " WHERE id IN (" + placeholders + ") AND COALESCE(is_deleted, 0) = 0";
+                + " WHERE id IN (" + placeholders + ") AND COALESCE(is_deleted, 0) != 1";
         Map<Integer, LightMember> members = new LinkedHashMap<>();
         try (PreparedStatement statement = connection.prepareStatement(sql)) {
             for (int i = 0; i < memberIds.size(); i++) {
@@ -625,6 +641,7 @@ public class SQLiteLightMemberRepository implements LightMemberRepository {
         member.setCreatedAt(resultSet.getString("created_at"));
         member.setUpdatedAt(resultSet.getString("updated_at"));
         member.setDeletedAt(resultSet.getString("deleted_at"));
+        member.setIsDeleted((Integer) resultSet.getObject("is_deleted"));
         member.setVersion((Integer) resultSet.getObject("version"));
         member.setDeviceId(resultSet.getString("device_id"));
         member.setSyncStatus(resultSet.getString("sync_status"));

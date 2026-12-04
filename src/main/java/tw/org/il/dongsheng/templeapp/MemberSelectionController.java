@@ -25,7 +25,7 @@ public class MemberSelectionController {
     private void initialize() {
         idColumn.setCellValueFactory(data ->
                 new SimpleStringProperty(Util.stringFormat(data.getValue().getId())));
-        nameColumn.setCellValueFactory(data -> text(data.getValue().getName()));
+        nameColumn.setCellValueFactory(data -> text(data.getValue().getDisplayName()));
         genderColumn.setCellValueFactory(data -> text(data.getValue().getGender()));
         birthDateColumn.setCellValueFactory(data -> text(data.getValue().getBirthDate()));
         phoneColumn.setCellValueFactory(data -> text(data.getValue().getPhone()));

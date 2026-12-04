@@ -196,7 +196,7 @@ public final class LightReportBuilder {
                                 formatAmount(reportAmount(donation)),
                                 toRocDate(donation.getDonateDate()),
                                 formatReceiptNo(donation.getReceiptNo()),
-                                member == null ? "" : safe(member.getName()),
+                                member == null ? "" : safe(member.getDisplayName()),
                                 safe(donation.getCreator()),
                                 donationSummary(donation)
                         },
@@ -231,7 +231,7 @@ public final class LightReportBuilder {
             VBox page = createPage(TEMPLE_NAME + "　捐款統計表");
 
             Label memberLabel = textLabel(
-                    "姓名：" + (member == null ? "" : safe(member.getName())),
+                    "姓名：" + (member == null ? "" : safe(member.getDisplayName())),
                     15,
                     false
             );
@@ -294,7 +294,7 @@ public final class LightReportBuilder {
                                 formatAmount(incomeAmount(donation)),
                                 toRocDate(donation.getDonateDate()),
                                 categoryLabel(categoryNames, donation.getDonateType()),
-                                member == null ? "" : safe(member.getName()),
+                                member == null ? "" : safe(member.getDisplayName()),
                                 safe(donation.getCreator()),
                                 donationSummary(donation)
                         },
@@ -358,7 +358,7 @@ public final class LightReportBuilder {
                                 formatAmount(incomeAmount(donation)),
                                 toRocDate(donation.getDonateDate()),
                                 formatReceiptNo(donation.getReceiptNo()),
-                                member == null ? "" : safe(member.getName()),
+                                member == null ? "" : safe(member.getDisplayName()),
                                 safe(donation.getCreator()),
                                 donationSummary(donation)
                         },
@@ -403,7 +403,7 @@ public final class LightReportBuilder {
                                 formatAmount(incomeAmount(donation)),
                                 toRocDate(donation.getDonateDate()),
                                 safe(donation.getCreator()),
-                                member == null ? "" : safe(member.getName()),
+                                member == null ? "" : safe(member.getDisplayName()),
                                 donationSummary(donation)
                         },
                         new double[]{90, 100, 90, 90, 170, 174},
@@ -846,7 +846,7 @@ public final class LightReportBuilder {
                 new String[]{
                         String.valueOf(sequence),
                         member.getId() == null ? "" : Util.stringFormat(member.getId()),
-                        safe(member.getName()),
+                        safe(member.getDisplayName()),
                         safe(member.getGender()),
                         member.getAge() == null ? "" : String.valueOf(member.getAge()),
                         safe(member.getLunarBirthDate()),
@@ -880,7 +880,7 @@ public final class LightReportBuilder {
                 new String[]{
                         toRocDate(donation.getDonateDate()),
                         formatReceiptNo(donation.getReceiptNo()),
-                        member == null ? "" : safe(member.getName()),
+                        member == null ? "" : safe(member.getDisplayName()),
                         safe(categoryName),
                         summary,
                         formatAmount(donation.getAmount())
@@ -902,7 +902,7 @@ public final class LightReportBuilder {
 
     private static VBox totalMemberHeader(LightMember member) {
         VBox block = new VBox(4);
-        String name = member == null ? "" : safe(member.getName());
+        String name = member == null ? "" : safe(member.getDisplayName());
         String id = member == null || member.getId() == null ? "" : Util.stringFormat(member.getId());
         Label nameAndId = textLabel("姓名：" + name + "　　　　　　　　　電腦編號：" + id, 15, false);
         Label address = textLabel("地址：" + (member == null ? "" : safe(member.getAddress())), 15, false);
@@ -1431,7 +1431,7 @@ public final class LightReportBuilder {
                     return new SupplementReportLine(
                             supplement,
                             donation,
-                            member == null ? "" : safe(member.getName()),
+                            member == null ? "" : safe(member.getDisplayName()),
                             categoryName,
                             note
                     );

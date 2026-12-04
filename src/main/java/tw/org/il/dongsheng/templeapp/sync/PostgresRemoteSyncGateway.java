@@ -8,6 +8,7 @@ import tw.org.il.dongsheng.templeapp.model.MeritBoxOpening;
 import tw.org.il.dongsheng.templeapp.model.MeritCategory;
 import tw.org.il.dongsheng.templeapp.model.DictionaryItem;
 import tw.org.il.dongsheng.templeapp.repository.sqlite.SQLiteDatabaseManager;
+import tw.org.il.dongsheng.templeapp.repository.sqlite.SQLiteDonationRepository;
 
 import java.sql.Connection;
 import java.sql.DriverManager;
@@ -23,11 +24,12 @@ import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import tw.org.il.dongsheng.templeapp.repository.sqlite.SQLiteDatabaseManager;
+import java.util.Set;
 
 public class PostgresRemoteSyncGateway implements RemoteSyncGateway {
     private static final int BATCH_SIZE = 500;
@@ -75,6 +77,85 @@ public class PostgresRemoteSyncGateway implements RemoteSyncGateway {
             } catch (SQLException ex) {
                 local.rollback();
                 throw ex;
+            }
+        }
+    }
+
+    /** Downloads missing donation_audits rows from Neon into local SQLite by sync_uuid. */
+    public void pullDonationAudits(SQLiteDatabaseManager databaseManager) throws SQLException {
+        new SQLiteDonationRepository(databaseManager).createTable();
+        String remoteSql = """
+                SELECT sync_uuid::text AS sync_uuid,
+                       donation_id, member_id, action, changed_by, changed_at, snapshot,
+                       member_name_at_change, before_recorded, before_receipt_no, before_donate_date,
+                       before_amount, before_donate_type, before_creator, after_recorded,
+                       after_receipt_no, after_donate_date, after_amount, after_donate_type,
+                       after_creator, reason, supplement_receipt_no
+                FROM donation_audits
+                WHERE sync_uuid IS NOT NULL
+                ORDER BY id
+                """;
+        String insertSql = """
+                INSERT INTO donation_audits (
+                    sync_uuid, donation_id, member_id, action, changed_by, changed_at, snapshot,
+                    member_name_at_change, before_recorded, before_receipt_no, before_donate_date,
+                    before_amount, before_donate_type, before_creator, after_recorded,
+                    after_receipt_no, after_donate_date, after_amount, after_donate_type,
+                    after_creator, reason, supplement_receipt_no
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """;
+        try (Connection remote = openConnection(); Connection local = databaseManager.getConnection()) {
+            Set<String> existingUuids = new HashSet<>();
+            try (Statement query = local.createStatement();
+                 ResultSet rows = query.executeQuery(
+                         "SELECT sync_uuid FROM donation_audits WHERE sync_uuid IS NOT NULL AND TRIM(sync_uuid) <> ''")) {
+                while (rows.next()) {
+                    existingUuids.add(rows.getString(1));
+                }
+            }
+            local.setAutoCommit(false);
+            try (PreparedStatement select = remote.prepareStatement(remoteSql);
+                 ResultSet rows = select.executeQuery();
+                 PreparedStatement insert = local.prepareStatement(insertSql)) {
+                int count = 0;
+                while (rows.next()) {
+                    String syncUuid = rows.getString("sync_uuid");
+                    if (syncUuid == null || syncUuid.isBlank() || existingUuids.contains(syncUuid)) {
+                        continue;
+                    }
+                    insert.setString(1, syncUuid);
+                    insert.setObject(2, rows.getObject("donation_id"));
+                    insert.setObject(3, rows.getObject("member_id"));
+                    insert.setString(4, rows.getString("action"));
+                    insert.setString(5, rows.getString("changed_by"));
+                    insert.setString(6, timestampToString(rows.getTimestamp("changed_at")));
+                    insert.setString(7, rows.getString("snapshot"));
+                    insert.setString(8, rows.getString("member_name_at_change"));
+                    insert.setInt(9, rows.getInt("before_recorded"));
+                    insert.setString(10, rows.getString("before_receipt_no"));
+                    insert.setString(11, rows.getString("before_donate_date"));
+                    insert.setObject(12, rows.getObject("before_amount"));
+                    insert.setString(13, rows.getString("before_donate_type"));
+                    insert.setString(14, rows.getString("before_creator"));
+                    insert.setInt(15, rows.getInt("after_recorded"));
+                    insert.setString(16, rows.getString("after_receipt_no"));
+                    insert.setString(17, rows.getString("after_donate_date"));
+                    insert.setObject(18, rows.getObject("after_amount"));
+                    insert.setString(19, rows.getString("after_donate_type"));
+                    insert.setString(20, rows.getString("after_creator"));
+                    insert.setString(21, rows.getString("reason"));
+                    insert.setString(22, rows.getString("supplement_receipt_no"));
+                    insert.addBatch();
+                    existingUuids.add(syncUuid);
+                    if (++count % BATCH_SIZE == 0) insert.executeBatch();
+                }
+                if (count % BATCH_SIZE != 0) insert.executeBatch();
+                local.commit();
+            } catch (SQLException ex) {
+                local.rollback();
+                throw ex;
+            } finally {
+                local.setAutoCommit(true);
             }
         }
     }
@@ -532,6 +613,12 @@ public class PostgresRemoteSyncGateway implements RemoteSyncGateway {
         Map<String, List<String>> tables = new LinkedHashMap<>();
         tables.put("app_user_audits", List.of("user_id", "action", "changed_by", "changed_at", "snapshot"));
         tables.put("dictionary_audits", List.of("target_table", "target_id", "action", "old_value", "new_value", "changed_by", "changed_at"));
+        tables.put("donation_audits", List.of(
+                "donation_id", "member_id", "action", "changed_by", "changed_at", "snapshot",
+                "member_name_at_change", "before_recorded", "before_receipt_no", "before_donate_date",
+                "before_amount", "before_donate_type", "before_creator", "after_recorded",
+                "after_receipt_no", "after_donate_date", "after_amount", "after_donate_type",
+                "after_creator", "reason", "supplement_receipt_no"));
         tables.put("donation_supplement_audits", List.of("supplement_id", "donation_id", "action", "changed_by", "changed_at", "snapshot"));
         tables.put("household_light_audits", List.of("target_table", "target_id", "action", "changed_by", "changed_at", "note"));
         tables.put("light_number_audits", List.of("light_number_id", "action", "old_status", "new_status", "changed_by", "changed_at", "detail"));

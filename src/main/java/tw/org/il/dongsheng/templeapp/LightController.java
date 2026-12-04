@@ -72,6 +72,7 @@ public class LightController {
             , birthSunField, birthMoonField, ageField, zodiacField, yearCycleField, hourField
             , memberNoteField, contactField, idNumberField, sortField, aField, bField;
     @FXML private ComboBox<String> genderBox, cityBox, distBox, mailBox;
+    @FXML private CheckBox deceasedCheckBox;
 
     @FXML GridPane donateInputGrid;
     @FXML private ComboBox<DictionaryItem> donateTypeField;
@@ -178,12 +179,12 @@ public class LightController {
                 node.setMouseTransparent(true);
             });
         });
-        // 左側會員資訊與右側捐款資料維持原先約 2:1 的版面比例。
-        splitPane.setDividerPositions(0.68);
+        // 左側會員資訊與右側捐款資料維持精簡比例，點擊左移按鈕後才展開右側捐款表格。
+        splitPane.setDividerPositions(0.85);
 
         // 視窗變動時維持比例（重要）
         splitPane.widthProperty().addListener((obs, oldVal, newVal) -> {
-            splitPane.setDividerPositions(0.68);
+            splitPane.setDividerPositions(isSplitMember ? 0.85 : 0.0);
         });
 
         // 設定每個欄位對應 LightMember 類別的屬性名稱 (變數名)
@@ -199,7 +200,8 @@ public class LightController {
                 }
             }
         });
-        colName.setCellValueFactory(new PropertyValueFactory<>("name"));
+        colName.setCellValueFactory(data -> new javafx.beans.property.SimpleStringProperty(
+                data.getValue() == null ? "" : data.getValue().getDisplayName()));
         colMail.setCellValueFactory(new PropertyValueFactory<>("isMail"));
         colSolar.setCellValueFactory(new PropertyValueFactory<>("birthDate"));
         colLunar.setCellValueFactory(new PropertyValueFactory<>("lunarBirthDate"));
@@ -520,6 +522,10 @@ public class LightController {
                 null,
                 null
         );
+
+        boolean deceased = deceasedCheckBox != null && deceasedCheckBox.isSelected();
+        member.setIsDeleted(deceased ? 2 : 0);
+        member.setDeletedAt(deceased ? Util.nowUtc() : null);
 
         try {
             // 判斷新增或修改
@@ -1037,7 +1043,7 @@ public class LightController {
             splitPane.setDividerPositions(0.0);
         } else {
             isSplitMember = true;
-            splitPane.setDividerPositions(0.68);
+            splitPane.setDividerPositions(0.85);
             memberTable.refresh();
         }
         updateToggleButtonStyle();
@@ -1283,6 +1289,9 @@ public class LightController {
         try {
             nameField.setText(member.getName());
             genderBox.setValue(member.getGender());
+            if (deceasedCheckBox != null) {
+                deceasedCheckBox.setSelected(Integer.valueOf(2).equals(member.getIsDeleted()));
+            }
             phoneField.setText(member.getPhone());
             String city = AreaUtil.resolveCityName(member.getCity());
             if (city.isBlank()) {
@@ -2047,6 +2056,10 @@ public class LightController {
             // 清除 ComboBox
             else if (node instanceof ComboBox) {
                 ((ComboBox<?>) node).getSelectionModel().clearSelection();
+            }
+            // 清除 CheckBox
+            else if (node instanceof CheckBox) {
+                ((CheckBox) node).setSelected(false);
             }
             // 清除 DatePicker
             else if (node instanceof DatePicker) {

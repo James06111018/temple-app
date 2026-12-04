@@ -60,7 +60,6 @@ public class WordInfoController {
             return;
         }
 
-        AlertDialog.showInfo("造字資訊", "更新成功");
         openWindowsEudcEditor();
     }
 
@@ -119,7 +118,7 @@ public class WordInfoController {
         }
 
         try {
-            new ProcessBuilder("eudcedit.exe").start();
+            new ProcessBuilder("cmd", "/c", "start", "", "eudcedit.exe").start();
         } catch (IOException e) {
             AlertDialog.showError("造字資訊", "無法開啟 TrueType 造字程式");
         }

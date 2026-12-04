@@ -49,7 +49,7 @@ public class MemberContactUpdateController {
     private void initialize() {
         idColumn.setCellValueFactory(data ->
                 text(Util.stringFormat(data.getValue().getId())));
-        nameColumn.setCellValueFactory(data -> text(data.getValue().getName()));
+        nameColumn.setCellValueFactory(data -> text(data.getValue().getDisplayName()));
         birthDateColumn.setCellValueFactory(data -> text(data.getValue().getBirthDate()));
         lunarBirthDateColumn.setCellValueFactory(data -> text(data.getValue().getLunarBirthDate()));
         ageColumn.setCellValueFactory(data ->
@@ -164,7 +164,7 @@ public class MemberContactUpdateController {
         selectedCountLabel.setText(selectedMembers.size() + " 人");
         selectedMemberList.setItems(FXCollections.observableArrayList(
                 selectedMembers.stream()
-                        .map(member -> value(member.getName()) + "  " + Util.stringFormat(member.getId()))
+                        .map(member -> value(member.getDisplayName()) + "  " + Util.stringFormat(member.getId()))
                         .toList()
         ));
 

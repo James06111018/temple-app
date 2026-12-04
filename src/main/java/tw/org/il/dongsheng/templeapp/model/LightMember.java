@@ -104,6 +104,18 @@ public class LightMember {
         return name;
     }
 
+    public boolean isDeceased() {
+        return Integer.valueOf(2).equals(isDeleted);
+    }
+
+    public String getDisplayName() {
+        String base = name == null ? "" : name;
+        if (!isDeceased() || base.isBlank()) {
+            return base;
+        }
+        return base + " (歿)";
+    }
+
     public void setName(String name) {
         this.name = name;
     }

@@ -120,6 +120,8 @@ public class SyncService {
             if (remoteSyncGateway instanceof PostgresRemoteSyncGateway postgresGateway) {
                 stage = "載入字典與系統設定";
                 postgresGateway.pullReferenceData(SQLiteDatabaseManager.getInstance());
+                stage = "載入捐款異動稽核紀錄";
+                postgresGateway.pullDonationAudits(SQLiteDatabaseManager.getInstance());
             }
             syncState.setLastPullAt(Util.nowUtc());
             syncState.setLastSyncAt(Util.nowUtc());
@@ -351,6 +353,8 @@ public class SyncService {
             if (remoteSyncGateway instanceof PostgresRemoteSyncGateway postgresGateway) {
                 report("合併詞彙與參數設定...");
                 postgresGateway.pullReferenceData(SQLiteDatabaseManager.getInstance());
+                report("合併捐款異動稽核紀錄...");
+                postgresGateway.pullDonationAudits(SQLiteDatabaseManager.getInstance());
             }
 
             syncState.setLastPullAt(Util.nowUtc());

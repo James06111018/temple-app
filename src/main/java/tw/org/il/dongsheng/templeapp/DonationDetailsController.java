@@ -256,7 +256,7 @@ public class DonationDetailsController {
             rows.add(new DonationDetailRow(
                     index,
                     donation.getId(),
-                    member == null ? "" : normalized(member.getName()),
+                    member == null ? "" : normalized(member.getDisplayName()),
                     member == null ? "" : normalized(member.getAddress()),
                     member == null ? "" : normalized(member.getPhone()),
                     normalized(donation.getReceiptNo()),
