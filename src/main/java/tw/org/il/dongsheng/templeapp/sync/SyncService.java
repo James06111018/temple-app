@@ -14,6 +14,7 @@ import tw.org.il.dongsheng.templeapp.repository.sqlite.SQLiteLightMemberReposito
 import tw.org.il.dongsheng.templeapp.repository.sqlite.SQLiteLightNumberRepository;
 import tw.org.il.dongsheng.templeapp.repository.sqlite.SQLiteSyncStateRepository;
 import tw.org.il.dongsheng.templeapp.repository.sqlite.SQLiteDatabaseManager;
+import tw.org.il.dongsheng.templeapp.repository.sqlite.SQLiteAuxiliarySyncRepository;
 import tw.org.il.dongsheng.templeapp.util.Util;
 
 import java.sql.Connection;
@@ -363,39 +364,45 @@ public class SyncService {
     }
 
     public SyncResult push() {
+        if (remoteSyncGateway == null) {
+            return new SyncResult(false, "尚未設定雲端同步連線；本機資料仍保留待同步狀態。");
+        }
         try {
             List<LightMember> membersToPush = loadDirtyMembers();
             List<Donation> donationsToPush = loadDirtyDonations();
             List<LightNumberSyncRow> lightNumbersToPush = loadChangedLightNumbers();
             List<HouseholdLightSyncRow> householdLightRecordsToPush = loadChangedHouseholdLightRecords();
             List<DonationSupplementSyncRow> donationSupplementsToPush = loadChangedDonationSupplements();
-            if (remoteSyncGateway != null) {
-                checkpoint();
-                reportTable("上傳", "light_members", membersToPush);
-                if (!membersToPush.isEmpty()) {
-                    remoteSyncGateway.pushMembers(membersToPush);
-                }
-                checkpoint();
-                reportTable("上傳", "donations", donationsToPush);
-                if (!donationsToPush.isEmpty()) {
-                    remoteSyncGateway.pushDonations(donationsToPush);
-                }
-                checkpoint();
-                reportTable("上傳", "light_numbers", lightNumbersToPush);
-                if (!lightNumbersToPush.isEmpty()) {
-                    remoteSyncGateway.pushLightNumbers(lightNumbersToPush);
-                }
-                checkpoint();
-                reportTable("上傳", "household_light_records", householdLightRecordsToPush);
-                if (!householdLightRecordsToPush.isEmpty()) {
-                    remoteSyncGateway.pushHouseholdLightRecords(householdLightRecordsToPush);
-                }
-                checkpoint();
-                reportTable("上傳", "donation_supplements", donationSupplementsToPush);
-                if (!donationSupplementsToPush.isEmpty()) {
-                    remoteSyncGateway.pushDonationSupplements(donationSupplementsToPush);
-                }
+            checkpoint();
+            reportTable("上傳", "light_members", membersToPush);
+            if (!membersToPush.isEmpty()) {
+                remoteSyncGateway.pushMembers(membersToPush);
             }
+            checkpoint();
+            reportTable("上傳", "donations", donationsToPush);
+            if (!donationsToPush.isEmpty()) {
+                remoteSyncGateway.pushDonations(donationsToPush);
+            }
+            checkpoint();
+            reportTable("上傳", "light_numbers", lightNumbersToPush);
+            if (!lightNumbersToPush.isEmpty()) {
+                remoteSyncGateway.pushLightNumbers(lightNumbersToPush);
+            }
+            checkpoint();
+            reportTable("上傳", "household_light_records", householdLightRecordsToPush);
+            if (!householdLightRecordsToPush.isEmpty()) {
+                remoteSyncGateway.pushHouseholdLightRecords(householdLightRecordsToPush);
+            }
+            checkpoint();
+            reportTable("上傳", "donation_supplements", donationSupplementsToPush);
+            if (!donationSupplementsToPush.isEmpty()) {
+                remoteSyncGateway.pushDonationSupplements(donationSupplementsToPush);
+            }
+            checkpoint();
+            report("上傳參數設定、功德箱與異動記錄...");
+            SQLiteDatabaseManager databaseManager = authRepository.getDatabaseManager();
+            new SQLiteAuxiliarySyncRepository(databaseManager).ensureSyncUuids();
+            remoteSyncGateway.pushAuxiliaryData(databaseManager);
 
             markMembersSynced(membersToPush);
             markDonationsSynced(donationsToPush);

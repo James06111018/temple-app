@@ -12,6 +12,7 @@ import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 
 public class SQLiteMeritBoxOpeningRepository {
     private static final DateTimeFormatter DATE_TIME_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
@@ -30,8 +31,8 @@ public class SQLiteMeritBoxOpeningRepository {
         String sql = """
                 INSERT INTO merit_box_openings (
                     opening_date, serial_no, amount, opener, note,
-                    category_code, category_name, created_by, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    category_code, category_name, created_by, created_at, sync_uuid
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """;
         LocalDateTime createdAt = opening.createdAt() == null ? LocalDateTime.now() : opening.createdAt();
         try (Connection connection = databaseManager.getConnection();
@@ -45,12 +46,14 @@ public class SQLiteMeritBoxOpeningRepository {
             statement.setString(7, opening.categoryName());
             statement.setString(8, opening.createdBy());
             statement.setString(9, createdAt.format(DATE_TIME_FORMATTER));
+            String syncUuid = opening.syncUuid() == null ? UUID.randomUUID().toString() : opening.syncUuid();
+            statement.setString(10, syncUuid);
             statement.executeUpdate();
             try (ResultSet keys = statement.getGeneratedKeys()) {
                 Long id = keys.next() ? keys.getLong(1) : null;
                 return new MeritBoxOpening(id, opening.openingDate(), opening.serialNo(), opening.amount(),
                         opening.opener(), opening.note(), opening.categoryCode(), opening.categoryName(),
-                        opening.createdBy(), createdAt);
+                        opening.createdBy(), createdAt, syncUuid);
             }
         }
     }
@@ -58,7 +61,7 @@ public class SQLiteMeritBoxOpeningRepository {
     public List<MeritBoxOpening> search(String categoryCode, LocalDate startDate, LocalDate endDate) throws SQLException {
         StringBuilder sql = new StringBuilder("""
                 SELECT id, opening_date, serial_no, amount, opener, note,
-                       category_code, category_name, created_by, created_at
+                       category_code, category_name, created_by, created_at, sync_uuid
                   FROM merit_box_openings
                  WHERE 1 = 1
                 """);
@@ -109,8 +112,8 @@ public class SQLiteMeritBoxOpeningRepository {
                  PreparedStatement insert = connection.prepareStatement("""
                          INSERT INTO merit_box_openings (
                              id, opening_date, serial_no, amount, opener, note,
-                             category_code, category_name, created_by, created_at
-                         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                             category_code, category_name, created_by, created_at, sync_uuid
+                         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                          """)) {
                 connection.createStatement().execute("PRAGMA foreign_keys = OFF");
                 delete.executeUpdate("DELETE FROM merit_box_openings");
@@ -126,6 +129,7 @@ public class SQLiteMeritBoxOpeningRepository {
                         insert.setString(8, opening.categoryName());
                         insert.setString(9, opening.createdBy());
                         insert.setString(10, opening.createdAt() == null ? null : opening.createdAt().format(DATE_TIME_FORMATTER));
+                        insert.setString(11, opening.syncUuid() == null ? UUID.randomUUID().toString() : opening.syncUuid());
                         insert.addBatch();
                     }
                     insert.executeBatch();
@@ -153,7 +157,8 @@ public class SQLiteMeritBoxOpeningRepository {
                 resultSet.getString("category_code"),
                 resultSet.getString("category_name"),
                 resultSet.getString("created_by"),
-                createdAt == null || createdAt.isBlank() ? null : LocalDateTime.parse(createdAt, DATE_TIME_FORMATTER)
+                createdAt == null || createdAt.isBlank() ? null : LocalDateTime.parse(createdAt, DATE_TIME_FORMATTER),
+                resultSet.getString("sync_uuid")
         );
     }
 
@@ -171,13 +176,27 @@ public class SQLiteMeritBoxOpeningRepository {
                         category_code TEXT NOT NULL,
                         category_name TEXT NOT NULL,
                         created_by TEXT NOT NULL,
-                        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+                        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                        sync_uuid TEXT
                     )
                     """);
+            addColumnIfMissing(connection, "sync_uuid", "TEXT");
             statement.executeUpdate("CREATE INDEX IF NOT EXISTS idx_merit_openings_date ON merit_box_openings(opening_date)");
             statement.executeUpdate("CREATE INDEX IF NOT EXISTS idx_merit_openings_category ON merit_box_openings(category_code)");
         } catch (SQLException e) {
             throw new IllegalStateException("建立功德箱開箱紀錄資料表失敗", e);
+        }
+    }
+
+    private void addColumnIfMissing(Connection connection, String columnName, String definition) throws SQLException {
+        try (Statement statement = connection.createStatement();
+             ResultSet resultSet = statement.executeQuery("PRAGMA table_info(merit_box_openings)")) {
+            while (resultSet.next()) {
+                if (columnName.equalsIgnoreCase(resultSet.getString("name"))) return;
+            }
+        }
+        try (Statement statement = connection.createStatement()) {
+            statement.executeUpdate("ALTER TABLE merit_box_openings ADD COLUMN " + columnName + " " + definition);
         }
     }
 }

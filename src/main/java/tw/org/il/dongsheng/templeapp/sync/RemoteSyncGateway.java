@@ -6,6 +6,7 @@ import tw.org.il.dongsheng.templeapp.model.AppFunction;
 import tw.org.il.dongsheng.templeapp.model.AppRole;
 import tw.org.il.dongsheng.templeapp.model.MeritBoxOpening;
 import tw.org.il.dongsheng.templeapp.model.MeritCategory;
+import tw.org.il.dongsheng.templeapp.repository.sqlite.SQLiteDatabaseManager;
 
 import java.util.List;
 
@@ -21,6 +22,8 @@ public interface RemoteSyncGateway {
     void pushHouseholdLightRecords(List<HouseholdLightSyncRow> records);
 
     void pushDonationSupplements(List<DonationSupplementSyncRow> supplements);
+
+    void pushAuxiliaryData(SQLiteDatabaseManager localDatabaseManager) throws java.sql.SQLException;
 
     long pushLoginRecord(LoginRecordSyncRow loginRecord);
 

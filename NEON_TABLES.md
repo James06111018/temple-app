@@ -357,6 +357,7 @@ These tables support reporting, classification, and user-facing maintenance scre
 
 ## Notes For Neon
 
+- Before deploying auxiliary-data upload, run `migration/06_auxiliary_and_audit_sync.sql` once. It prepares sync identities and uploadable audit tables for settings, merit categories, opening records, and audit history.
 - If you only want the minimum tables for syncing, create `light_members`, `donations`, and `sync_state` first.
 - The app currently uses many SQLite-only support tables for reports and management screens.
 - Some tables, like `app_users`, `role_functions`, and `system_settings`, are useful if you want the whole app state centralized later.

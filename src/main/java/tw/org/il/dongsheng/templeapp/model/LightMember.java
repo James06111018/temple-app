@@ -28,6 +28,7 @@ public class LightMember {
     private String uuid;
     private String updatedAt;
     private String deletedAt;
+    private Integer isDeleted;
     private Integer version;
     private String deviceId;
     private String syncStatus;
@@ -286,6 +287,10 @@ public class LightMember {
     public void setDeletedAt(String deletedAt) {
         this.deletedAt = deletedAt;
     }
+
+    public Integer getIsDeleted() { return isDeleted; }
+
+    public void setIsDeleted(Integer isDeleted) { this.isDeleted = isDeleted; }
 
     public Integer getVersion() {
         return version;

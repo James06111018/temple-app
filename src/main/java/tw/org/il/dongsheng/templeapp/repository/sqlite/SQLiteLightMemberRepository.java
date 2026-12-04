@@ -1,6 +1,5 @@
 package tw.org.il.dongsheng.templeapp.repository.sqlite;
 
-import tw.org.il.dongsheng.templeapp.AuthSession;
 import tw.org.il.dongsheng.templeapp.model.LightMember;
 import tw.org.il.dongsheng.templeapp.model.MemberBatchUpdateRequest;
 import tw.org.il.dongsheng.templeapp.repository.LightMemberRepository;
@@ -78,16 +77,6 @@ public class SQLiteLightMemberRepository implements LightMemberRepository {
             addColumnIfMissing(connection, "created_at", "TEXT");
             statement.execute("CREATE INDEX IF NOT EXISTS idx_light_members_is_deleted ON light_members(is_deleted)");
             statement.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_light_members_uuid_unique ON light_members(uuid)");
-            statement.execute("""
-                    CREATE TABLE IF NOT EXISTS light_member_audits (
-                        id INTEGER PRIMARY KEY AUTOINCREMENT,
-                        member_id INTEGER,
-                        action TEXT NOT NULL,
-                        changed_by TEXT,
-                        changed_at TEXT DEFAULT CURRENT_TIMESTAMP,
-                        snapshot TEXT
-                    )
-                    """);
         }
     }
 
@@ -96,14 +85,15 @@ public class SQLiteLightMemberRepository implements LightMemberRepository {
         String sql = "INSERT INTO " + TABLE_NAME + " (" +
                 "name, phone, city, dist, address, zip_code, birth_date, lunar_birth_date, age, zodiac, zodiac_year, " +
                 "birth_time, note, contact_person, id_number, sort_order, ding, kou, is_mail, gender" +
-                ", uuid, updated_at, deleted_at, version, device_id, sync_status" +
-                ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+                ", uuid, updated_at, deleted_at, version, device_id, sync_status, created_at" +
+                ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
 
         try (Connection connection = databaseManager.getConnection();
              PreparedStatement statement = connection.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
             setCommonFields(statement, member);
             applySyncDefaults(member);
             setSyncFields(statement, member);
+            statement.setString(27, member.getCreatedAt());
             statement.executeUpdate();
 
             try (ResultSet generatedKeys = statement.getGeneratedKeys()) {
@@ -112,8 +102,6 @@ public class SQLiteLightMemberRepository implements LightMemberRepository {
                 }
             }
         }
-        saveAudit(member.getId(), "CREATE", AuthSession.getCurrentOperatorName(), member.toString());
-
         return member;
     }
 
@@ -131,24 +119,22 @@ public class SQLiteLightMemberRepository implements LightMemberRepository {
                 "WHERE id = ? AND COALESCE(is_deleted, 0) = 0";
 
         Optional<LightMember> before = findById(member.getId());
+        boolean firstSaveOfReservedMember = before.map(existing ->
+                (existing.getName() == null || existing.getName().isBlank()) && existing.getCreatedAt() != null
+        ).orElse(false);
         try (Connection connection = databaseManager.getConnection();
              PreparedStatement statement = connection.prepareStatement(sql)) {
             setCommonFields(statement, member);
             bumpSyncVersion(member);
+            if (firstSaveOfReservedMember) member.setUpdatedAt(before.orElseThrow().getCreatedAt());
             setSyncFields(statement, member);
             statement.setObject(27, member.getId());
-            boolean updated = statement.executeUpdate() > 0;
-            if (updated) {
-                saveAudit(member.getId(), "UPDATE", AuthSession.getCurrentOperatorName(),
-                        "before=" + before.map(LightMember::toString).orElse("") + "\nafter=" + member);
-            }
-            return updated;
+            return statement.executeUpdate() > 0;
         }
     }
 
     @Override
     public boolean deleteById(int id) throws SQLException {
-        Optional<LightMember> before = findById(id);
         String sql = "UPDATE " + TABLE_NAME + " SET is_deleted = 1, deleted_at = ?, updated_at = ?, version = COALESCE(version, 1) + 1, sync_status = 'deleted' WHERE id = ? AND COALESCE(is_deleted, 0) = 0";
 
         try (Connection connection = databaseManager.getConnection();
@@ -156,12 +142,7 @@ public class SQLiteLightMemberRepository implements LightMemberRepository {
             statement.setString(1, Util.nowUtc());
             statement.setString(2, Util.nowUtc());
             statement.setInt(3, id);
-            boolean deleted = statement.executeUpdate() > 0;
-            if (deleted) {
-                saveAudit(id, "DELETE", AuthSession.getCurrentOperatorName(),
-                        before.map(LightMember::toString).orElse(""));
-            }
-            return deleted;
+            return statement.executeUpdate() > 0;
         }
     }
 
@@ -189,6 +170,7 @@ public class SQLiteLightMemberRepository implements LightMemberRepository {
             assignments = "zip_code = ?, address = ?";
         }
         String updateSql = "UPDATE " + TABLE_NAME + " SET " + assignments
+                + ", updated_at = ?, version = COALESCE(version, 1) + 1, sync_status = 'dirty'"
                 + " WHERE id = ? AND COALESCE(is_deleted, 0) = 0";
 
         try (Connection connection = databaseManager.getConnection()) {
@@ -212,13 +194,10 @@ public class SQLiteLightMemberRepository implements LightMemberRepository {
                             statement.setString(parameterIndex++, request.zipCode());
                             statement.setString(parameterIndex++, request.address());
                         }
+                        statement.setString(parameterIndex++, Util.nowUtc());
                         statement.setInt(parameterIndex, memberId);
 
                         if (statement.executeUpdate() > 0) {
-                            LightMember after = copyWithBatchContact(before, request);
-                            saveAudit(connection, memberId, "批次修改",
-                                    AuthSession.getCurrentOperatorName(),
-                                    "before=" + before + "\nafter=" + after);
                             updatedCount++;
                         }
                     }
@@ -236,11 +215,16 @@ public class SQLiteLightMemberRepository implements LightMemberRepository {
 
     @Override
     public LightMember reserveBlankMember() throws SQLException {
-        String sql = "INSERT INTO " + TABLE_NAME + " DEFAULT VALUES";
+        String now = Util.nowUtc();
+        String sql = "INSERT INTO " + TABLE_NAME
+                + " (uuid, created_at, updated_at, version, device_id, sync_status) VALUES (?, ?, ?, 1, 'local', 'dirty')";
         LightMember member = new LightMember();
 
         try (Connection connection = databaseManager.getConnection();
              PreparedStatement statement = connection.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
+            statement.setString(1, UUID.randomUUID().toString());
+            statement.setString(2, now);
+            statement.setString(3, now);
             statement.executeUpdate();
 
             try (ResultSet generatedKeys = statement.getGeneratedKeys()) {
@@ -249,8 +233,11 @@ public class SQLiteLightMemberRepository implements LightMemberRepository {
                 }
             }
         }
-        saveAudit(member.getId(), "RESERVE", AuthSession.getCurrentOperatorName(),
-                "reserved blank member id=" + member.getId());
+        member.setCreatedAt(now);
+        member.setUpdatedAt(now);
+        member.setVersion(1);
+        member.setDeviceId("local");
+        member.setSyncStatus("dirty");
         return member;
     }
 
@@ -524,6 +511,9 @@ public class SQLiteLightMemberRepository implements LightMemberRepository {
     }
 
     private void applySyncDefaults(LightMember member) {
+        if (member.getCreatedAt() == null || member.getCreatedAt().isBlank()) {
+            member.setCreatedAt(Util.nowUtc());
+        }
         if (member.getUuid() == null || member.getUuid().isBlank()) {
             member.setUuid(UUID.randomUUID().toString());
         }
@@ -548,27 +538,6 @@ public class SQLiteLightMemberRepository implements LightMemberRepository {
             member.setDeviceId("local");
         }
         member.setSyncStatus("dirty");
-    }
-
-    private void saveAudit(Integer memberId, String action, String changedBy, String snapshot) throws SQLException {
-        try (Connection connection = databaseManager.getConnection()) {
-            saveAudit(connection, memberId, action, changedBy, snapshot);
-        }
-    }
-
-    private void saveAudit(Connection connection, Integer memberId, String action,
-                           String changedBy, String snapshot) throws SQLException {
-        String sql = """
-                    INSERT INTO light_member_audits (member_id, action, changed_by, snapshot)
-                    VALUES (?, ?, ?, ?)
-                    """;
-        try (PreparedStatement statement = connection.prepareStatement(sql)) {
-            statement.setObject(1, memberId);
-            statement.setString(2, action);
-            statement.setString(3, changedBy);
-            statement.setString(4, snapshot);
-            statement.executeUpdate();
-        }
     }
 
     private Map<Integer, LightMember> findByIds(Connection connection, List<Integer> memberIds)
@@ -653,6 +622,7 @@ public class SQLiteLightMemberRepository implements LightMemberRepository {
         member.setKou((Integer) resultSet.getObject("kou"));
         member.setIsMail(resultSet.getString("is_mail"));
         member.setGender(resultSet.getString("gender"));
+        member.setCreatedAt(resultSet.getString("created_at"));
         member.setUpdatedAt(resultSet.getString("updated_at"));
         member.setDeletedAt(resultSet.getString("deleted_at"));
         member.setVersion((Integer) resultSet.getObject("version"));

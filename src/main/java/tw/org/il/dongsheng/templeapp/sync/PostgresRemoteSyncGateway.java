@@ -7,6 +7,7 @@ import tw.org.il.dongsheng.templeapp.model.LightMember;
 import tw.org.il.dongsheng.templeapp.model.MeritBoxOpening;
 import tw.org.il.dongsheng.templeapp.model.MeritCategory;
 import tw.org.il.dongsheng.templeapp.model.DictionaryItem;
+import tw.org.il.dongsheng.templeapp.repository.sqlite.SQLiteDatabaseManager;
 
 import java.sql.Connection;
 import java.sql.DriverManager;
@@ -15,15 +16,22 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.sql.Statement;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 import tw.org.il.dongsheng.templeapp.repository.sqlite.SQLiteDatabaseManager;
 
 public class PostgresRemoteSyncGateway implements RemoteSyncGateway {
     private static final int BATCH_SIZE = 500;
+    private static final Map<String, List<String>> AUDIT_TABLE_COLUMNS = auditTableColumns();
     private static final DateTimeFormatter LOCAL_TIMESTAMP_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
     private final String jdbcUrl;
     private final String username;
@@ -302,6 +310,234 @@ public class PostgresRemoteSyncGateway implements RemoteSyncGateway {
                     is_deleted = EXCLUDED.is_deleted
                 """;
         executeBatch(sql, supplements, this::bindDonationSupplement, "Failed to push donation supplements.");
+    }
+
+    @Override
+    public void pushAuxiliaryData(SQLiteDatabaseManager localDatabaseManager) throws SQLException {
+        try (Connection local = localDatabaseManager.getConnection(); Connection remote = openConnection()) {
+            remote.setAutoCommit(false);
+            try {
+                pushSystemSettings(local, remote);
+                pushMeritCategories(local, remote);
+                pushMeritBoxOpenings(local, remote);
+                for (Map.Entry<String, List<String>> entry : AUDIT_TABLE_COLUMNS.entrySet()) {
+                    pushAuditTable(local, remote, entry.getKey(), entry.getValue());
+                }
+                remote.commit();
+            } catch (SQLException | RuntimeException ex) {
+                remote.rollback();
+                if (ex instanceof SQLException sqlException) throw sqlException;
+                throw new SQLException("同步設定、功德箱或異動記錄失敗。", ex);
+            } finally {
+                remote.setAutoCommit(true);
+            }
+        }
+    }
+
+    private void pushSystemSettings(Connection local, Connection remote) throws SQLException {
+        String updateSql = """
+                UPDATE system_settings
+                SET setting_value = ?, updated_by = ?, updated_at = CURRENT_TIMESTAMP
+                WHERE setting_group = ? AND setting_key = ?
+                """;
+        String insertSql = """
+                INSERT INTO system_settings (setting_group, setting_key, setting_value, updated_by, updated_at)
+                VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)
+                ON CONFLICT (setting_group, setting_key) DO NOTHING
+                """;
+        try (Statement query = local.createStatement();
+             ResultSet rows = query.executeQuery("SELECT setting_group, setting_key, setting_value, updated_by, updated_at FROM system_settings");
+             PreparedStatement update = remote.prepareStatement(updateSql);
+             PreparedStatement insert = remote.prepareStatement(insertSql)) {
+            int count = 0;
+            while (rows.next()) {
+                String group = rows.getString("setting_group");
+                String key = rows.getString("setting_key");
+                update.setString(1, rows.getString("setting_value"));
+                update.setString(2, rows.getString("updated_by"));
+                update.setString(3, group);
+                update.setString(4, key);
+                if (update.executeUpdate() == 0) {
+                    insert.setString(1, group);
+                    insert.setString(2, key);
+                    insert.setString(3, rows.getString("setting_value"));
+                    insert.setString(4, rows.getString("updated_by"));
+                    insert.addBatch();
+                }
+                if (++count % BATCH_SIZE == 0) insert.executeBatch();
+            }
+            insert.executeBatch();
+        }
+    }
+
+    private void pushMeritCategories(Connection local, Connection remote) throws SQLException {
+        String sql = """
+                INSERT INTO merit_categories (code, name, is_delete, created_by, updated_by, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?::timestamptz, COALESCE(?::timestamptz, CURRENT_TIMESTAMP))
+                ON CONFLICT (code) DO UPDATE SET
+                    name = EXCLUDED.name,
+                    is_delete = EXCLUDED.is_delete,
+                    updated_by = EXCLUDED.updated_by,
+                    updated_at = EXCLUDED.updated_at
+                """;
+        try (Statement query = local.createStatement();
+             ResultSet rows = query.executeQuery("SELECT code, name, is_delete, created_by, updated_by, created_at, updated_at FROM merit_categories");
+             PreparedStatement insert = remote.prepareStatement(sql)) {
+            int count = 0;
+            while (rows.next()) {
+                insert.setString(1, rows.getString("code"));
+                insert.setString(2, rows.getString("name"));
+                insert.setInt(3, rows.getInt("is_delete"));
+                insert.setString(4, rows.getString("created_by"));
+                insert.setString(5, rows.getString("updated_by"));
+                insert.setTimestamp(6, toTimestamp(rows.getObject("created_at")));
+                insert.setTimestamp(7, toTimestamp(rows.getObject("updated_at")));
+                insert.addBatch();
+                if (++count % BATCH_SIZE == 0) insert.executeBatch();
+            }
+            if (count % BATCH_SIZE != 0) insert.executeBatch();
+        }
+    }
+
+    private void pushMeritBoxOpenings(Connection local, Connection remote) throws SQLException {
+        alignExistingOpeningUuids(local, remote);
+        String sql = """
+                INSERT INTO merit_box_openings (
+                    sync_uuid, opening_date, serial_no, amount, opener, note,
+                    category_code, category_name, created_by, created_at
+                ) VALUES (?::uuid, ?::date, ?, ?, ?, ?, ?, ?, ?, ?::timestamptz)
+                ON CONFLICT (sync_uuid) DO NOTHING
+                """;
+        try (Statement query = local.createStatement();
+             ResultSet rows = query.executeQuery("""
+                     SELECT sync_uuid, opening_date, serial_no, amount, opener, note,
+                            category_code, category_name, created_by, created_at
+                     FROM merit_box_openings
+                     """);
+             PreparedStatement insert = remote.prepareStatement(sql)) {
+            int count = 0;
+            while (rows.next()) {
+                bindAuxiliaryRow(insert, rows, List.of(
+                        "sync_uuid", "opening_date", "serial_no", "amount", "opener", "note",
+                        "category_code", "category_name", "created_by", "created_at"
+                ));
+                insert.addBatch();
+                if (++count % BATCH_SIZE == 0) insert.executeBatch();
+            }
+            if (count % BATCH_SIZE != 0) insert.executeBatch();
+        }
+    }
+
+    private void alignExistingOpeningUuids(Connection local, Connection remote) throws SQLException {
+        Map<Long, List<String>> cloudById = new LinkedHashMap<>();
+        Map<Long, String> cloudUuidById = new LinkedHashMap<>();
+        try (Statement query = remote.createStatement();
+             ResultSet rows = query.executeQuery("""
+                     SELECT id, sync_uuid, opening_date, serial_no, amount, opener, note,
+                            category_code, category_name, created_by
+                     FROM merit_box_openings
+                     """)) {
+            while (rows.next()) {
+                long id = rows.getLong("id");
+                cloudUuidById.put(id, rows.getString("sync_uuid"));
+                cloudById.put(id, List.of(
+                        value(rows.getObject("opening_date")),
+                        value(rows.getObject("serial_no")),
+                        value(rows.getObject("amount")),
+                        value(rows.getObject("opener")),
+                        value(rows.getObject("note")),
+                        value(rows.getObject("category_code")),
+                        value(rows.getObject("category_name")),
+                        value(rows.getObject("created_by"))
+                ));
+            }
+        }
+        try (Statement query = local.createStatement();
+             ResultSet rows = query.executeQuery("""
+                     SELECT id, opening_date, serial_no, amount, opener, note,
+                            category_code, category_name, created_by
+                     FROM merit_box_openings
+                     """);
+             PreparedStatement update = local.prepareStatement(
+                     "UPDATE merit_box_openings SET sync_uuid = ? WHERE id = ?")) {
+            while (rows.next()) {
+                long id = rows.getLong("id");
+                List<String> cloudValues = cloudById.get(id);
+                String cloudUuid = cloudUuidById.get(id);
+                if (cloudValues == null || cloudUuid == null) continue;
+                List<String> localValues = List.of(
+                        value(rows.getObject("opening_date")),
+                        value(rows.getObject("serial_no")),
+                        value(rows.getObject("amount")),
+                        value(rows.getObject("opener")),
+                        value(rows.getObject("note")),
+                        value(rows.getObject("category_code")),
+                        value(rows.getObject("category_name")),
+                        value(rows.getObject("created_by"))
+                );
+                if (Objects.equals(cloudValues, localValues)) {
+                    update.setString(1, cloudUuid);
+                    update.setLong(2, id);
+                    update.addBatch();
+                }
+            }
+            update.executeBatch();
+        }
+    }
+
+    private String value(Object value) {
+        return value == null ? "" : value.toString();
+    }
+
+    private void pushAuditTable(Connection local, Connection remote, String table, List<String> columns)
+            throws SQLException {
+        List<String> sourceColumns = new ArrayList<>();
+        sourceColumns.add("sync_uuid");
+        sourceColumns.addAll(columns);
+        String names = String.join(", ", sourceColumns);
+        List<String> placeholders = new ArrayList<>();
+        placeholders.add("?::uuid");
+        for (String column : columns) {
+            placeholders.add("changed_at".equals(column) ? "?::timestamptz" : "?");
+        }
+        String sql = "INSERT INTO " + table + " (" + names + ") VALUES ("
+                + String.join(", ", placeholders) + ") ON CONFLICT (sync_uuid) DO NOTHING";
+        try (Statement query = local.createStatement();
+             ResultSet rows = query.executeQuery("SELECT " + names + " FROM " + table);
+             PreparedStatement insert = remote.prepareStatement(sql)) {
+            int count = 0;
+            while (rows.next()) {
+                bindAuxiliaryRow(insert, rows, sourceColumns);
+                insert.addBatch();
+                if (++count % BATCH_SIZE == 0) insert.executeBatch();
+            }
+            if (count % BATCH_SIZE != 0) insert.executeBatch();
+        }
+    }
+
+    private void bindAuxiliaryRow(PreparedStatement statement, ResultSet row, List<String> columns)
+            throws SQLException {
+        for (int index = 0; index < columns.size(); index++) {
+            String column = columns.get(index);
+            Object value = row.getObject(column);
+            if ("created_at".equals(column) || "updated_at".equals(column) || "changed_at".equals(column)) {
+                statement.setTimestamp(index + 1, toTimestamp(value));
+            } else {
+                statement.setObject(index + 1, value);
+            }
+        }
+    }
+
+    private static Map<String, List<String>> auditTableColumns() {
+        Map<String, List<String>> tables = new LinkedHashMap<>();
+        tables.put("app_user_audits", List.of("user_id", "action", "changed_by", "changed_at", "snapshot"));
+        tables.put("dictionary_audits", List.of("target_table", "target_id", "action", "old_value", "new_value", "changed_by", "changed_at"));
+        tables.put("donation_supplement_audits", List.of("supplement_id", "donation_id", "action", "changed_by", "changed_at", "snapshot"));
+        tables.put("household_light_audits", List.of("target_table", "target_id", "action", "changed_by", "changed_at", "note"));
+        tables.put("light_number_audits", List.of("light_number_id", "action", "old_status", "new_status", "changed_by", "changed_at", "detail"));
+        tables.put("merit_category_audits", List.of("category_id", "action", "code", "name", "changed_by", "changed_at"));
+        tables.put("system_settings_audits", List.of("setting_group", "setting_key", "old_value", "new_value", "changed_by", "changed_at"));
+        return Map.copyOf(tables);
     }
 
     @Override
@@ -652,7 +888,7 @@ public class PostgresRemoteSyncGateway implements RemoteSyncGateway {
              Statement statement = connection.createStatement();
              ResultSet resultSet = statement.executeQuery("""
                      SELECT id, opening_date, serial_no, amount, opener, note, category_code,
-                            category_name, created_by, created_at
+                            category_name, created_by, created_at, sync_uuid
                      FROM merit_box_openings
                      ORDER BY opening_date, id
                      """)) {
@@ -668,7 +904,8 @@ public class PostgresRemoteSyncGateway implements RemoteSyncGateway {
                         resultSet.getString("category_code"),
                         resultSet.getString("category_name"),
                         resultSet.getString("created_by"),
-                        parseLocalDateTime(resultSet.getString("created_at"))
+                        parseLocalDateTime(resultSet.getString("created_at")),
+                        resultSet.getString("sync_uuid")
                 ));
             }
             return openings;
@@ -721,8 +958,8 @@ public class PostgresRemoteSyncGateway implements RemoteSyncGateway {
              PreparedStatement insert = connection.prepareStatement("""
                      INSERT INTO merit_box_openings (
                          id, opening_date, serial_no, amount, opener, note,
-                         category_code, category_name, created_by, created_at
-                     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                         category_code, category_name, created_by, created_at, sync_uuid
+                     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?::uuid)
                      """)) {
             if (openings == null) {
                 return;
@@ -739,6 +976,7 @@ public class PostgresRemoteSyncGateway implements RemoteSyncGateway {
                 insert.setString(8, opening.categoryName());
                 insert.setString(9, opening.createdBy());
                 insert.setTimestamp(10, opening.createdAt() == null ? null : Timestamp.valueOf(opening.createdAt()));
+                insert.setString(11, opening.syncUuid());
                 insert.addBatch();
             }
             insert.executeBatch();
@@ -1012,6 +1250,34 @@ public class PostgresRemoteSyncGateway implements RemoteSyncGateway {
     private Timestamp toTimestamp(String value) {
         LocalDateTime parsed = SyncTimestamp.parse(value);
         return parsed == null ? null : Timestamp.valueOf(parsed);
+    }
+
+    private Timestamp toTimestamp(Object value) throws SQLException {
+        if (value == null) return null;
+        if (value instanceof Timestamp timestamp) return timestamp;
+        if (value instanceof java.util.Date date) return new Timestamp(date.getTime());
+        String raw = value.toString().trim();
+        if (raw.isEmpty()) return null;
+        try {
+            if (raw.matches("-?\\d{13}")) return Timestamp.from(Instant.ofEpochMilli(Long.parseLong(raw)));
+            if (raw.matches("-?\\d{10}")) return Timestamp.from(Instant.ofEpochSecond(Long.parseLong(raw)));
+            try {
+                return Timestamp.from(OffsetDateTime.parse(raw).toInstant());
+            } catch (RuntimeException ignored) {
+                // SQLite commonly stores timestamps without a zone; interpret those as UTC.
+            }
+            String normalized = raw.replace('T', ' ');
+            try {
+                return Timestamp.from(LocalDateTime.parse(normalized, DateTimeFormatter.ISO_LOCAL_DATE_TIME)
+                        .toInstant(ZoneOffset.UTC));
+            } catch (RuntimeException ignored) {
+                LocalDateTime parsed = SyncTimestamp.parse(raw);
+                if (parsed != null) return Timestamp.from(parsed.toInstant(ZoneOffset.UTC));
+            }
+        } catch (RuntimeException ex) {
+            throw new SQLException("無法解析同步時間欄位：" + raw, ex);
+        }
+        throw new SQLException("無法解析同步時間欄位：" + raw);
     }
 
     private LocalDateTime parseLocalDateTime(String value) {

@@ -62,6 +62,15 @@ public class SQLiteSystemSettingsRepository {
     public void saveGroup(String group, Map<String, String> values, String changedBy) throws SQLException {
         createTable();
         Map<String, String> before = findByGroup(group);
+        Map<String, String> changedValues = new LinkedHashMap<>();
+        Map<String, String> oldValues = new LinkedHashMap<>();
+        for (Map.Entry<String, String> entry : values.entrySet()) {
+            String oldValue = before.get(entry.getKey());
+            if (!java.util.Objects.equals(oldValue, entry.getValue())) {
+                changedValues.put(entry.getKey(), entry.getValue());
+                oldValues.put(entry.getKey(), oldValue);
+            }
+        }
         String sql = """
                 INSERT INTO system_settings (setting_group, setting_key, setting_value, updated_by, updated_at)
                 VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)
@@ -70,18 +79,20 @@ public class SQLiteSystemSettingsRepository {
                               updated_by = excluded.updated_by,
                               updated_at = CURRENT_TIMESTAMP
                 """;
-        try (Connection connection = databaseManager.getConnection();
-             PreparedStatement statement = connection.prepareStatement(sql)) {
-            for (Map.Entry<String, String> entry : values.entrySet()) {
-                statement.setString(1, group);
-                statement.setString(2, entry.getKey());
-                statement.setString(3, entry.getValue());
-                statement.setString(4, changedBy);
-                statement.addBatch();
+        if (!changedValues.isEmpty()) {
+            try (Connection connection = databaseManager.getConnection();
+                 PreparedStatement statement = connection.prepareStatement(sql)) {
+                for (Map.Entry<String, String> entry : changedValues.entrySet()) {
+                    statement.setString(1, group);
+                    statement.setString(2, entry.getKey());
+                    statement.setString(3, entry.getValue());
+                    statement.setString(4, changedBy);
+                    statement.addBatch();
+                }
+                statement.executeBatch();
             }
-            statement.executeBatch();
         }
-        saveAudit(group, before, values, changedBy);
+        saveAudit(group, oldValues, changedValues, changedBy);
     }
 
     private void saveAudit(String group, Map<String, String> before, Map<String, String> after, String changedBy) throws SQLException {

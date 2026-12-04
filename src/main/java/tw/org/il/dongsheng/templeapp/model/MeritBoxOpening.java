@@ -13,7 +13,24 @@ public record MeritBoxOpening(
         String categoryCode,
         String categoryName,
         String createdBy,
-        LocalDateTime createdAt
+        LocalDateTime createdAt,
+        String syncUuid
 ) {
+
+    public MeritBoxOpening(
+            Long id,
+            LocalDate openingDate,
+            String serialNo,
+            long amount,
+            String opener,
+            String note,
+            String categoryCode,
+            String categoryName,
+            String createdBy,
+            LocalDateTime createdAt
+    ) {
+        this(id, openingDate, serialNo, amount, opener, note, categoryCode, categoryName,
+                createdBy, createdAt, null);
+    }
 
 }
