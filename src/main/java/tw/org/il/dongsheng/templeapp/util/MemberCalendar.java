@@ -76,10 +76,16 @@ public final class MemberCalendar {
             if (parts.length != 3) {
                 return Optional.empty();
             }
+            int parsedYear = Integer.parseInt(parts[0].trim());
+            int year = parsedYear > 1911 ? parsedYear : parsedYear + 1911;
+            String dayPart = parts[2].trim();
+            if (dayPart.endsWith("+")) {
+                dayPart = dayPart.substring(0, dayPart.length() - 1);
+            }
             return Optional.of(Lunar.fromYmd(
-                    Integer.parseInt(parts[0]) + 1911,
-                    Integer.parseInt(parts[1]),
-                    Integer.parseInt(parts[2])
+                    year,
+                    Integer.parseInt(parts[1].trim()),
+                    Integer.parseInt(dayPart)
             ));
         } catch (RuntimeException ignored) {
             return Optional.empty();
@@ -95,10 +101,12 @@ public final class MemberCalendar {
             if (parts.length != 3) {
                 return Optional.empty();
             }
+            int parsedYear = Integer.parseInt(parts[0].trim());
+            int year = parsedYear > 1911 ? parsedYear : parsedYear + 1911;
             LocalDate date = LocalDate.of(
-                    Integer.parseInt(parts[0]) + 1911,
-                    Integer.parseInt(parts[1]),
-                    Integer.parseInt(parts[2])
+                    year,
+                    Integer.parseInt(parts[1].trim()),
+                    Integer.parseInt(parts[2].trim())
             );
             return Optional.of("早子".equals(birthTime == null ? "" : birthTime.trim()) ? date.plusDays(1) : date);
         } catch (RuntimeException ignored) {

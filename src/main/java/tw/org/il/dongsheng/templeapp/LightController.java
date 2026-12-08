@@ -124,8 +124,16 @@ public class LightController {
         phoneField.setOnAction(event -> onSearch());
 
         UnaryOperator<TextFormatter.Change> dateFilter = change -> {
-            String text = change.getControlNewText();
-            if (text.matches("\\d{0,3}(\\.\\d{0,2}){0,2}")) {
+            if (!change.isContentChange()) {
+                return change;
+            }
+            String text;
+            try {
+                text = change.getControlNewText();
+            } catch (IllegalArgumentException ex) {
+                return change;
+            }
+            if (text.matches("\\d{0,3}(\\.\\d{0,2}){0,2}\\+?")) {
                 return change;
             }
             return null;
@@ -240,10 +248,15 @@ public class LightController {
             @Override
             protected void updateItem(String item, boolean empty) {
                 super.updateItem(item, empty);
-                if (empty || item == null) {
+                if (empty || item == null || item.isBlank()) {
                     setText(null);
                 } else {
-                    setText(Util.stringFormat(Integer.parseInt(item)));
+                    String trimmed = item.trim();
+                    try {
+                        setText(Util.stringFormat(Integer.parseInt(trimmed)));
+                    } catch (NumberFormatException ex) {
+                        setText(trimmed);
+                    }
                 }
             }
         });
@@ -501,8 +514,8 @@ public class LightController {
                 AreaUtil.getDistrictName(distBox.getValue()),
                 addressField.getText(),
                 zipCodeField.getText(),
-                birthSunField.getText(),
-                birthMoonField.getText(),
+                normalizeRocDate(birthSunField.getText()),
+                normalizeRocDate(birthMoonField.getText()),
                 Util.parseInteger(ageField.getText()),
                 zodiacField.getText(),
                 yearCycleField.getText(),
@@ -840,7 +853,7 @@ public class LightController {
     private DonationSupplementInput showDonationSupplementDialog(Donation donation) {
         List<DictionaryItem> reasons;
         try {
-            reasons = findReasonItems("補登原因");
+            reasons = dictionaryRepository.findEnabledItemsByItemType(SQLiteDictionaryRepository.TYPE_SUPPLEMENT_REASON);
         } catch (SQLException e) {
             throw new RuntimeException("讀取補據原因詞彙失敗", e);
         }
@@ -923,9 +936,7 @@ public class LightController {
 
     private DictionaryItem selectDonationReason(String title, String dictionaryType) {
         try {
-            String rootName = SQLiteDictionaryRepository.TYPE_DELETE_REASON.equals(dictionaryType)
-                    ? "刪除原因" : "補登原因";
-            List<DictionaryItem> reasons = findReasonItems(rootName);
+            List<DictionaryItem> reasons = dictionaryRepository.findEnabledItemsByItemType(dictionaryType);
             if (reasons.isEmpty()) {
                 AlertDialog.showWarning(title, "詞彙設定中目前沒有可選擇的原因");
                 return null;
@@ -1041,9 +1052,12 @@ public class LightController {
         if (isSplitMember) {
             isSplitMember = false;
             splitPane.setDividerPositions(0.0);
+            splitPane.requestLayout();
+            donationTable.refresh();
         } else {
             isSplitMember = true;
             splitPane.setDividerPositions(0.85);
+            splitPane.requestLayout();
             memberTable.refresh();
         }
         updateToggleButtonStyle();
@@ -1309,8 +1323,8 @@ public class LightController {
             zipCodeField.setText(member.getZipCode());
             addressField.setText(member.getAddress());
             mailBox.setValue(member.getIsMail());
-            birthSunField.setText(member.getBirthDate());
-            birthMoonField.setText(member.getLunarBirthDate());
+            birthSunField.setText(normalizeRocDate(member.getBirthDate()));
+            birthMoonField.setText(normalizeRocDate(member.getLunarBirthDate()));
             hourField.setText(member.getBirthTime());
             ageField.setText(member.getAge() == null ? "" : String.valueOf(member.getAge()));
             zodiacField.setText(member.getZodiac());
@@ -1504,14 +1518,6 @@ public class LightController {
         } catch (SQLException e) {
             throw new RuntimeException("讀取款項摘要失敗", e);
         }
-    }
-
-    private List<DictionaryItem> findReasonItems(String rootName) throws SQLException {
-        DictionaryItem root = dictionaryRepository.findRootItems().stream()
-                .filter(item -> rootName.equals(item.getName()) || rootName.equals(item.getCode()))
-                .findFirst()
-                .orElse(null);
-        return root == null ? List.of() : dictionaryRepository.findEnabledChildren(root.getId());
     }
 
     private void selectDonationFamilyMember() {
@@ -2177,16 +2183,26 @@ public class LightController {
     }
 
     private String normalizeRocDate(String text) {
-
+        if (text == null || text.isBlank()) {
+            return "";
+        }
         try {
-            String[] parts = text.split("\\.");
+            String trimmed = text.trim();
+            boolean leap = trimmed.endsWith("+");
+            String body = leap ? trimmed.substring(0, trimmed.length() - 1) : trimmed;
+            String[] parts = body.split("[.\\-/]");
+            if (parts.length < 3) {
+                return text;
+            }
 
-            int y = Integer.parseInt(parts[0]);
-            int m = Integer.parseInt(parts[1]);
-            int d = Integer.parseInt(parts[2]);
+            int y = Integer.parseInt(parts[0].trim());
+            if (y > 1911) {
+                y -= 1911;
+            }
+            int m = Integer.parseInt(parts[1].trim());
+            int d = Integer.parseInt(parts[2].trim());
 
-            return String.format("%03d.%02d.%02d", y, m, d);
-
+            return String.format("%03d.%02d.%02d%s", y, m, d, leap ? "+" : "");
         } catch (Exception e) {
             return text;
         }

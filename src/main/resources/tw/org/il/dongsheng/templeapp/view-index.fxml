@@ -4,7 +4,7 @@
 
 <?import javafx.scene.image.ImageView?>
 <?import javafx.scene.image.Image?>
-<VBox xmlns:fx="http://javafx.com/fxml/1" fx:controller="tw.org.il.dongsheng.templeapp.IndexController">
+<VBox xmlns:fx="http://javafx.com/fxml/1" fx:controller="tw.org.il.dongsheng.templeapp.IndexController" stylesheets="@style.css">
 
     <MenuBar>
         <menus>
