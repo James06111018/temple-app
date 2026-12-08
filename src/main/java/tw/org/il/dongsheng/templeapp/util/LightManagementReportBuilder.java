@@ -201,21 +201,28 @@ public final class LightManagementReportBuilder {
         int pageSize = columns * rowsPerPage;
         int pageCount = Math.max(1, (orderedRows.size() + pageSize - 1) / pageSize);
         List<Region> pages = new ArrayList<>();
-        double horizontalPadding = bordered ? 39 : 41;
-        double topPadding = bordered ? 56 : 54;
-        double cellWidth = bordered ? 178 : 132;
+        double pxPerCm = PORTRAIT_WIDTH / 21.0;
+        double horizontalPadding = bordered ? 39 : 0.5 * pxPerCm;
+        double topPadding = bordered ? 56 : 1.2 * pxPerCm;
+        double bottomPadding = bordered ? 38 : 1.2 * pxPerCm;
+        double cellWidth = bordered ? 178 : 4.0 * pxPerCm;
+        double cellHeight = bordered ? 61 : 1.9 * pxPerCm;
         for (int pageIndex = 0; pageIndex < pageCount; pageIndex++) {
             VBox page = createPage(
                     PORTRAIT_WIDTH,
                     PORTRAIT_HEIGHT,
-                    new Insets(topPadding, horizontalPadding, 38, horizontalPadding)
+                    new Insets(topPadding, horizontalPadding, bottomPadding, horizontalPadding)
             );
+            if (!bordered) {
+                page.setStyle("-fx-background-color: white;");
+                PrintPreview.setZeroMargins(page, true);
+            }
             page.setNodeOrientation(NodeOrientation.LEFT_TO_RIGHT);
             GridPane grid = new GridPane();
             grid.setAlignment(Pos.TOP_LEFT);
             grid.setNodeOrientation(NodeOrientation.LEFT_TO_RIGHT);
-            grid.setHgap(bordered ? 2 : 8);
-            grid.setVgap(bordered ? 2 : 6);
+            grid.setHgap(bordered ? 2 : 0);
+            grid.setVgap(bordered ? 2 : 0);
             for (int columnIndex = 0; columnIndex < columns; columnIndex++) {
                 ColumnConstraints constraints = new ColumnConstraints(cellWidth, cellWidth, cellWidth);
                 grid.getColumnConstraints().add(constraints);
@@ -227,12 +234,9 @@ public final class LightManagementReportBuilder {
                 LightRegistrationReportRow row = orderedRows.get(index);
                 int localIndex = index - from;
                 VBox cell = labelCell(row, bordered);
-                cell.setPrefSize(
-                        cellWidth,
-                        bordered ? 61 : 67
-                );
-                cell.setMinWidth(cellWidth);
-                cell.setMaxWidth(cellWidth);
+                cell.setPrefSize(cellWidth, cellHeight);
+                cell.setMinSize(cellWidth, cellHeight);
+                cell.setMaxSize(cellWidth, cellHeight);
                 int columnIndex = localIndex % columns;
                 int rowIndex = localIndex / columns;
                 grid.add(cell, columnIndex, rowIndex);

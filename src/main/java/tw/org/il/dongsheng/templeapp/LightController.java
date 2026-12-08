@@ -34,10 +34,12 @@ import tw.org.il.dongsheng.templeapp.sync.ReferenceDataSyncService;
 import tw.org.il.dongsheng.templeapp.repository.sqlite.SQLiteDonationRepository;
 import tw.org.il.dongsheng.templeapp.repository.sqlite.SQLiteHouseholdLightRepository;
 import tw.org.il.dongsheng.templeapp.repository.sqlite.SQLiteLightMemberRepository;
+import tw.org.il.dongsheng.templeapp.repository.sqlite.SQLiteSystemSettingsRepository;
 import tw.org.il.dongsheng.templeapp.service.DonationService;
 import tw.org.il.dongsheng.templeapp.service.LightMemberService;
 import tw.org.il.dongsheng.templeapp.util.AlertDialog;
 import tw.org.il.dongsheng.templeapp.util.AreaUtil;
+import tw.org.il.dongsheng.templeapp.util.DonationReceiptReportBuilder;
 import tw.org.il.dongsheng.templeapp.util.LightReportBuilder;
 import tw.org.il.dongsheng.templeapp.util.MemberCalendar;
 import tw.org.il.dongsheng.templeapp.util.PaginationBar;
@@ -845,8 +847,64 @@ public class LightController {
                 return;
             }
             AlertDialog.showInfo("信眾點燈", "補據記錄建立成功");
+            promptAndPrintDonationReceipt(
+                    selectedDonation,
+                    LocalDate.now().toString(),
+                    supplementInput.receiptNo(),
+                    true
+            );
         } catch (SQLException e) {
             throw new RuntimeException(e);
+        }
+    }
+
+    private void promptAndPrintDonationReceipt(
+            Donation donation,
+            String receiptDate,
+            String receiptNo,
+            boolean isSupplement
+    ) {
+        Alert alert = new Alert(Alert.AlertType.CONFIRMATION, "是否要列印收據？", ButtonType.OK, ButtonType.CANCEL);
+        alert.setTitle("列印收據");
+        alert.setHeaderText(null);
+        if (donationTable.getScene() != null && donationTable.getScene().getWindow() != null) {
+            alert.initOwner(donationTable.getScene().getWindow());
+        }
+        Optional<ButtonType> result = alert.showAndWait();
+        if (result.isEmpty() || result.get() != ButtonType.OK) {
+            return;
+        }
+
+        LightMember member = memberTable.getSelectionModel().getSelectedItem();
+        if (member == null) {
+            member = referenceMember;
+        }
+        String directorName = loadDirectorName();
+        String operatorName = AuthSession.getCurrentOperatorName();
+        List<? extends javafx.scene.layout.Region> pages = DonationReceiptReportBuilder.buildReceiptPages(
+                member,
+                donation,
+                receiptDate,
+                receiptNo,
+                isSupplement,
+                directorName,
+                operatorName
+        );
+        PrintPreview.show(
+                donationTable.getScene() == null ? null : donationTable.getScene().getWindow(),
+                "列印收據",
+                pages
+        );
+    }
+
+    private String loadDirectorName() {
+        try {
+            SQLiteSystemSettingsRepository settingsRepo =
+                    new SQLiteSystemSettingsRepository(SQLiteDatabaseManager.getInstance());
+            settingsRepo.createTable();
+            return settingsRepo.findByGroup("GENERAL").getOrDefault("director", "");
+        } catch (SQLException e) {
+            return "";
         }
     }
 
@@ -1008,6 +1066,12 @@ public class LightController {
             donationPageBar.setCurrentIndex(0);
             selectTableRow(donationTable, 0);
             setDonationMode(DonationMode.BROWSE);
+            promptAndPrintDonationReceipt(
+                    newDonation,
+                    newDonation.getDonateDate(),
+                    newDonation.getReceiptNo(),
+                    false
+            );
         } catch (SQLException e) {
             throw new RuntimeException(e);
         }

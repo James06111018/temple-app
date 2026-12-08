@@ -13,33 +13,44 @@ import javafx.print.PrinterJob;
 import javafx.scene.Group;
 import javafx.scene.Node;
 import javafx.scene.Scene;
+import javafx.scene.SnapshotParameters;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
 import javafx.scene.control.Separator;
 import javafx.scene.control.ScrollPane;
 import javafx.scene.control.Spinner;
 import javafx.scene.control.TextField;
+import javafx.scene.image.ImageView;
+import javafx.scene.image.WritableImage;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Pane;
 import javafx.scene.layout.Region;
 import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
+import javafx.scene.paint.Color;
 import javafx.scene.transform.Scale;
+import javafx.scene.transform.Transform;
 import javafx.stage.Modality;
 import javafx.stage.Stage;
 import javafx.stage.Window;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
 public final class PrintPreview {
     private static final String PAGE_ORIENTATION_KEY = "print.pageOrientation";
+    private static final String PAGE_ZERO_MARGINS_KEY = "print.zeroMargins";
 
     private PrintPreview() {
     }
 
     static void setPageOrientation(Node page, PageOrientation orientation) {
         page.getProperties().put(PAGE_ORIENTATION_KEY, orientation);
+    }
+
+    static void setZeroMargins(Node page, boolean zeroMargins) {
+        page.getProperties().put(PAGE_ZERO_MARGINS_KEY, zeroMargins);
     }
 
     public static void show(Window owner, String title, List<? extends Region> pages) {
@@ -217,27 +228,45 @@ public final class PrintPreview {
             return;
         }
 
+        boolean macOs = System.getProperty("os.name", "").toLowerCase(Locale.ROOT).contains("mac");
         boolean succeeded = true;
         for (Node page : pages) {
             page.applyCss();
             page.autosize();
             double width = page.getBoundsInParent().getWidth();
             double height = page.getBoundsInParent().getHeight();
+            boolean zeroMargins = Boolean.TRUE.equals(page.getProperties().get(PAGE_ZERO_MARGINS_KEY));
             PageLayout layout = job.getPrinter().createPageLayout(
                     Paper.A4,
                     pageOrientation(page),
-                    javafx.print.Printer.MarginType.DEFAULT
+                    zeroMargins
+                            ? javafx.print.Printer.MarginType.HARDWARE_MINIMUM
+                            : javafx.print.Printer.MarginType.DEFAULT
             );
-            double scaleFactor = Math.min(
-                    layout.getPrintableWidth() / Math.max(width, 1),
-                    layout.getPrintableHeight() / Math.max(height, 1)
-            );
-            Scale scale = new Scale(scaleFactor, scaleFactor);
-            page.getTransforms().add(scale);
-            try {
-                succeeded = job.printPage(layout, page);
-            } finally {
-                page.getTransforms().remove(scale);
+            if (macOs) {
+                // macOS J2DPrinterJob drops glyphs on JavaFX virtual/fallback fonts; rasterize at high DPI.
+                double dpiScale = 3.0;
+                SnapshotParameters params = new SnapshotParameters();
+                params.setTransform(Transform.scale(dpiScale, dpiScale));
+                params.setFill(Color.WHITE);
+                WritableImage snapshot = page.snapshot(params, null);
+                ImageView imageView = new ImageView(snapshot);
+                imageView.setPreserveRatio(true);
+                imageView.setFitWidth(layout.getPrintableWidth());
+                imageView.setFitHeight(layout.getPrintableHeight());
+                succeeded = job.printPage(layout, imageView);
+            } else {
+                double scaleFactor = Math.min(
+                        layout.getPrintableWidth() / Math.max(width, 1),
+                        layout.getPrintableHeight() / Math.max(height, 1)
+                );
+                Scale scale = new Scale(scaleFactor, scaleFactor);
+                page.getTransforms().add(scale);
+                try {
+                    succeeded = job.printPage(layout, page);
+                } finally {
+                    page.getTransforms().remove(scale);
+                }
             }
             if (!succeeded) {
                 break;
