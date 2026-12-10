@@ -52,10 +52,8 @@ public class AddressPickerController {
         zipCodeField.setText(valueOrEmpty(zipCode));
         addressField.setText(valueOrEmpty(address));
         clearAddressData();
-        boolean loaded = loadAddressData();
-        if (!loaded && addressRepository == null) {
-            loadFallbackData();
-        }
+        loadAddressData();
+        loadFallbackData();
         villageList.getSelectionModel().selectFirst();
         refreshPrefixItems(allRoads);
         prefixList.getSelectionModel().selectFirst();
@@ -209,14 +207,14 @@ public class AddressPickerController {
     }
 
     private void loadFallbackData() {
-        if (villageList.getItems().isEmpty()) {
+        if (villageList.getItems().size() <= 1) {
             villageList.setItems(FXCollections.observableArrayList(withBlank(Arrays.asList(
                     "七張里", "七結里", "大新里", "小東里", "中山里", "中興里", "文化里", "北門里",
                     "民權里", "成功里", "西門里", "孝廉里", "東村里", "南津里", "建業里", "思源里",
                     "泰山里", "神農里", "菜園里", "進士里"
             ))));
         }
-        if (roadList.getItems().isEmpty()) {
+        if (allRoads.isEmpty()) {
             allRoads.clear();
             allRoads.addAll(defaultRoads());
             roadList.setItems(FXCollections.observableArrayList(withBlank(allRoads)));
@@ -224,9 +222,9 @@ public class AddressPickerController {
         }
         if (presets.isEmpty()) {
             seedPresets();
+            presetTable.setItems(FXCollections.observableArrayList(presets));
+            presetTotalLabel.setText("總筆數： " + presets.size());
         }
-        presetTable.setItems(FXCollections.observableArrayList(presets));
-        presetTotalLabel.setText("總筆數： " + presets.size());
     }
 
     private void seedPresets() {

@@ -10,6 +10,7 @@ import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
 public class SQLiteCustomCharRepository implements CustomCharRepository {
     private static final String TABLE_NAME = "custom_chars";
@@ -62,21 +63,133 @@ public class SQLiteCustomCharRepository implements CustomCharRepository {
 
     @Override
     public List<CustomChar> findEnabled() throws SQLException {
+        return findByQuery("SELECT id, code, char_value, note, enabled FROM " + TABLE_NAME + " WHERE enabled = 1 ORDER BY code");
+    }
+
+    @Override
+    public List<CustomChar> findAll() throws SQLException {
+        return findByQuery("SELECT id, code, char_value, note, enabled FROM " + TABLE_NAME + " ORDER BY code");
+    }
+
+    @Override
+    public CustomChar saveOrUpdate(String code, String charValue, String note, boolean enabled) throws SQLException {
         createTable();
-        String sql = "SELECT id, code, char_value, note, enabled FROM " + TABLE_NAME + " WHERE enabled = 1 ORDER BY code";
+        String normalizedCode = code == null ? "" : code.trim().toUpperCase(Locale.ROOT);
+        if (normalizedCode.isEmpty()) {
+            throw new IllegalArgumentException("造字代碼不可為空");
+        }
+        String sql = """
+                INSERT INTO custom_chars (code, char_value, note, enabled, updated_at)
+                VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)
+                ON CONFLICT(code) DO UPDATE SET
+                    char_value = excluded.char_value,
+                    note = excluded.note,
+                    enabled = excluded.enabled,
+                    updated_at = CURRENT_TIMESTAMP
+                """;
+        try (Connection connection = databaseManager.getConnection();
+             PreparedStatement statement = connection.prepareStatement(sql)) {
+            statement.setString(1, normalizedCode);
+            statement.setString(2, charValue == null ? "" : charValue);
+            statement.setString(3, note == null ? "" : note.trim());
+            statement.setInt(4, enabled ? 1 : 0);
+            statement.executeUpdate();
+        }
+        return findByCode(normalizedCode);
+    }
+
+    @Override
+    public void upsertFromCloud(List<CustomChar> remoteChars) throws SQLException {
+        createTable();
+        if (remoteChars == null || remoteChars.isEmpty()) {
+            return;
+        }
+        String sql = """
+                INSERT INTO custom_chars (code, char_value, note, enabled, updated_at)
+                VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)
+                ON CONFLICT(code) DO UPDATE SET
+                    char_value = excluded.char_value,
+                    note = excluded.note,
+                    enabled = excluded.enabled,
+                    updated_at = CURRENT_TIMESTAMP
+                """;
+        try (Connection connection = databaseManager.getConnection();
+             PreparedStatement statement = connection.prepareStatement(sql)) {
+            connection.setAutoCommit(false);
+            try {
+                for (CustomChar customChar : remoteChars) {
+                    if (customChar.getCode() == null || customChar.getCode().isBlank()) {
+                        continue;
+                    }
+                    statement.setString(1, customChar.getCode().trim().toUpperCase(Locale.ROOT));
+                    statement.setString(2, customChar.getCharValue() == null ? "" : customChar.getCharValue());
+                    statement.setString(3, customChar.getNote() == null ? "" : customChar.getNote());
+                    statement.setInt(4, customChar.isEnabled() ? 1 : 0);
+                    statement.addBatch();
+                }
+                statement.executeBatch();
+                connection.commit();
+            } catch (SQLException ex) {
+                connection.rollback();
+                throw ex;
+            } finally {
+                connection.setAutoCommit(true);
+            }
+        }
+    }
+
+    @Override
+    public String nextAvailableCode() throws SQLException {
+        createTable();
+        int maxCode = 0xFA3F;
+        String sql = "SELECT code FROM " + TABLE_NAME;
+        try (Connection connection = databaseManager.getConnection();
+             Statement statement = connection.createStatement();
+             ResultSet resultSet = statement.executeQuery(sql)) {
+            while (resultSet.next()) {
+                String raw = resultSet.getString(1);
+                if (raw == null) {
+                    continue;
+                }
+                try {
+                    int parsed = Integer.parseInt(raw.trim(), 16);
+                    if (parsed >= 0xFA40 && parsed <= 0xFEFF && parsed > maxCode) {
+                        maxCode = parsed;
+                    }
+                } catch (NumberFormatException ignored) {
+                }
+            }
+        }
+        return String.format("%04X", maxCode + 1);
+    }
+
+    private CustomChar findByCode(String code) throws SQLException {
+        List<CustomChar> matches = findByQuery(
+                "SELECT id, code, char_value, note, enabled FROM " + TABLE_NAME + " WHERE code = ?",
+                code
+        );
+        return matches.isEmpty() ? null : matches.get(0);
+    }
+
+    private List<CustomChar> findByQuery(String sql, String... params) throws SQLException {
+        createTable();
         List<CustomChar> chars = new ArrayList<>();
 
         try (Connection connection = databaseManager.getConnection();
-             PreparedStatement statement = connection.prepareStatement(sql);
-             ResultSet resultSet = statement.executeQuery()) {
-            while (resultSet.next()) {
-                chars.add(new CustomChar(
-                        resultSet.getInt("id"),
-                        resultSet.getString("code"),
-                        resultSet.getString("char_value"),
-                        resultSet.getString("note"),
-                        resultSet.getInt("enabled") == 1
-                ));
+             PreparedStatement statement = connection.prepareStatement(sql)) {
+            for (int i = 0; i < params.length; i++) {
+                statement.setString(i + 1, params[i]);
+            }
+            try (ResultSet resultSet = statement.executeQuery()) {
+                while (resultSet.next()) {
+                    chars.add(new CustomChar(
+                            resultSet.getInt("id"),
+                            resultSet.getString("code"),
+                            resultSet.getString("char_value"),
+                            resultSet.getString("note"),
+                            resultSet.getInt("enabled") == 1
+                    ));
+                }
             }
         }
 

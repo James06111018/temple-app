@@ -18,6 +18,8 @@
             <Button text="列印" prefWidth="90" styleClass="btn-purple" onAction="#onPrint" />
             <Label fx:id="platformHintLabel" style="-fx-padding: 0 0 0 16;" />
             <Region HBox.hgrow="ALWAYS" />
+            <Button fx:id="addCharButton" text="新增造字" prefWidth="90" styleClass="btn-green" onAction="#onAddCustomChar" />
+            <Region prefWidth="8" />
             <Button text="更新" prefWidth="90" styleClass="btn-pink" onAction="#onUpdate" />
         </HBox>
     </bottom>

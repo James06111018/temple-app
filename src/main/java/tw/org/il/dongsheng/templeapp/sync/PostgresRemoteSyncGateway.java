@@ -1,5 +1,6 @@
 package tw.org.il.dongsheng.templeapp.sync;
 
+import tw.org.il.dongsheng.templeapp.model.CustomChar;
 import tw.org.il.dongsheng.templeapp.model.Donation;
 import tw.org.il.dongsheng.templeapp.model.AppFunction;
 import tw.org.il.dongsheng.templeapp.model.AppRole;
@@ -7,6 +8,7 @@ import tw.org.il.dongsheng.templeapp.model.LightMember;
 import tw.org.il.dongsheng.templeapp.model.MeritBoxOpening;
 import tw.org.il.dongsheng.templeapp.model.MeritCategory;
 import tw.org.il.dongsheng.templeapp.model.DictionaryItem;
+import tw.org.il.dongsheng.templeapp.repository.sqlite.SQLiteCustomCharRepository;
 import tw.org.il.dongsheng.templeapp.repository.sqlite.SQLiteDatabaseManager;
 import tw.org.il.dongsheng.templeapp.repository.sqlite.SQLiteDonationRepository;
 
@@ -157,6 +159,91 @@ public class PostgresRemoteSyncGateway implements RemoteSyncGateway {
             } finally {
                 local.setAutoCommit(true);
             }
+        }
+    }
+
+    /** Bidirectional sync for custom_chars by code, preserving newly created entries on both sides. */
+    public void syncCustomChars(SQLiteDatabaseManager databaseManager) throws SQLException {
+        SQLiteCustomCharRepository localRepo = new SQLiteCustomCharRepository(databaseManager);
+        localRepo.createTable();
+        localRepo.seedDefaults();
+        List<CustomChar> localChars = localRepo.findAll();
+
+        String upsertRemoteSql = """
+                INSERT INTO custom_chars (code, char_value, note, enabled, updated_at)
+                VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)
+                ON CONFLICT (code) DO UPDATE SET
+                    char_value = CASE
+                        WHEN EXCLUDED.char_value IS NOT NULL AND EXCLUDED.char_value <> '' THEN EXCLUDED.char_value
+                        ELSE custom_chars.char_value
+                    END,
+                    note = COALESCE(NULLIF(EXCLUDED.note, ''), custom_chars.note),
+                    enabled = EXCLUDED.enabled,
+                    updated_at = CURRENT_TIMESTAMP
+                """;
+        String selectRemoteSql = "SELECT id, code, char_value, note, enabled FROM custom_chars ORDER BY code";
+
+        try (Connection remote = openConnection()) {
+            remote.setAutoCommit(false);
+            try {
+                if (!localChars.isEmpty()) {
+                    try (PreparedStatement statement = remote.prepareStatement(upsertRemoteSql)) {
+                        for (CustomChar item : localChars) {
+                            statement.setString(1, item.getCode());
+                            statement.setString(2, item.getCharValue() == null ? "" : item.getCharValue());
+                            statement.setString(3, item.getNote() == null ? "" : item.getNote());
+                            statement.setInt(4, item.isEnabled() ? 1 : 0);
+                            statement.addBatch();
+                        }
+                        statement.executeBatch();
+                    }
+                }
+                remote.commit();
+            } catch (SQLException ex) {
+                remote.rollback();
+                throw ex;
+            } finally {
+                remote.setAutoCommit(true);
+            }
+
+            List<CustomChar> remoteChars = new ArrayList<>();
+            try (PreparedStatement select = remote.prepareStatement(selectRemoteSql);
+                 ResultSet rows = select.executeQuery()) {
+                while (rows.next()) {
+                    remoteChars.add(new CustomChar(
+                            rows.getInt("id"),
+                            rows.getString("code"),
+                            rows.getString("char_value"),
+                            rows.getString("note"),
+                            rows.getInt("enabled") == 1
+                    ));
+                }
+            }
+            localRepo.upsertFromCloud(remoteChars);
+        }
+    }
+
+    /** Uploads a single custom_chars entry immediately to Neon. */
+    public void pushCustomChar(CustomChar item) throws SQLException {
+        if (item == null || item.getCode() == null || item.getCode().isBlank()) {
+            return;
+        }
+        String sql = """
+                INSERT INTO custom_chars (code, char_value, note, enabled, updated_at)
+                VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)
+                ON CONFLICT (code) DO UPDATE SET
+                    char_value = EXCLUDED.char_value,
+                    note = EXCLUDED.note,
+                    enabled = EXCLUDED.enabled,
+                    updated_at = CURRENT_TIMESTAMP
+                """;
+        try (Connection remote = openConnection();
+             PreparedStatement statement = remote.prepareStatement(sql)) {
+            statement.setString(1, item.getCode().trim().toUpperCase(java.util.Locale.ROOT));
+            statement.setString(2, item.getCharValue() == null ? "" : item.getCharValue());
+            statement.setString(3, item.getNote() == null ? "" : item.getNote());
+            statement.setInt(4, item.isEnabled() ? 1 : 0);
+            statement.executeUpdate();
         }
     }
 

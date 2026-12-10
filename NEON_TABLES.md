@@ -377,9 +377,11 @@ These tables support reporting, classification, and user-facing maintenance scre
 ### `custom_chars`
 
 - `id`
-- `char_name`
+- `code`
 - `char_value`
-- `created_at`
+- `note`
+- `enabled`
+- `updated_at`
 
 ## Notes For Neon
 

@@ -43,6 +43,7 @@ import tw.org.il.dongsheng.templeapp.util.DonationReceiptReportBuilder;
 import tw.org.il.dongsheng.templeapp.util.LightReportBuilder;
 import tw.org.il.dongsheng.templeapp.util.MemberCalendar;
 import tw.org.il.dongsheng.templeapp.util.PaginationBar;
+import tw.org.il.dongsheng.templeapp.util.PrintPreferences;
 import tw.org.il.dongsheng.templeapp.util.PrintPreview;
 import tw.org.il.dongsheng.templeapp.util.Util;
 
@@ -832,12 +833,27 @@ public class LightController {
             return;
         }
 
+        LocalDate confirmedDonateDate = showDonationDateDialog(
+                "補登作業",
+                "請確認補登捐款日期",
+                parseDate(selectedDonation.getDonateDate())
+        );
+        if (confirmedDonateDate == null) {
+            return;
+        }
+
         DonationSupplementInput supplementInput = showDonationSupplementDialog(selectedDonation);
         if (supplementInput == null) {
             return;
         }
 
         try {
+            LocalDate originalDonateDate = parseDate(selectedDonation.getDonateDate());
+            if (!Objects.equals(originalDonateDate, confirmedDonateDate)) {
+                selectedDonation.setDonateDate(dateFormatter.format(confirmedDonateDate));
+                donationService.update(selectedDonation);
+                donationTable.refresh();
+            }
             if (!donationService.supplementReceipt(
                     selectedDonation.getId(),
                     supplementInput.reason().getName(),
@@ -864,6 +880,9 @@ public class LightController {
             String receiptNo,
             boolean isSupplement
     ) {
+        if (!PrintPreferences.isReceiptEnabled()) {
+            return;
+        }
         Alert alert = new Alert(Alert.AlertType.CONFIRMATION, "是否要列印收據？", ButtonType.OK, ButtonType.CANCEL);
         alert.setTitle("列印收據");
         alert.setHeaderText(null);
@@ -906,6 +925,70 @@ public class LightController {
         } catch (SQLException e) {
             return "";
         }
+    }
+
+    private LocalDate showDonationDateDialog(String dialogTitle, String promptText, LocalDate initialDate) {
+        Dialog<LocalDate> dialog = new Dialog<>();
+        dialog.setTitle(dialogTitle);
+        dialog.setHeaderText(null);
+        if (donationTable.getScene() != null && donationTable.getScene().getWindow() != null) {
+            dialog.initOwner(donationTable.getScene().getWindow());
+            dialog.initModality(Modality.WINDOW_MODAL);
+        }
+
+        ButtonType confirmButton = new ButtonType("確定", ButtonBar.ButtonData.OK_DONE);
+        dialog.getDialogPane().getButtonTypes().addAll(confirmButton, ButtonType.CANCEL);
+
+        Label promptLabel = new Label(promptText);
+        promptLabel.setStyle("-fx-text-fill: #2547c7; -fx-font-size: 15px;");
+
+        TextField dateField = new TextField(initialDate == null ? "" : Util.convertToDbDateString(initialDate));
+        dateField.setPromptText("例如：115.12.08");
+        dateField.setPrefWidth(130);
+
+        DatePicker calendarPicker = new DatePicker(initialDate);
+        calendarPicker.setPrefWidth(32);
+        calendarPicker.setMinWidth(32);
+        calendarPicker.setMaxWidth(32);
+        calendarPicker.setFocusTraversable(false);
+        calendarPicker.setOnShowing(event -> {
+            LocalDate typed = parseDate(dateField.getText());
+            if (typed != null) {
+                calendarPicker.setValue(typed);
+            }
+        });
+        calendarPicker.valueProperty().addListener((obs, oldVal, newVal) -> {
+            if (newVal != null) {
+                dateField.setText(Util.convertToDbDateString(newVal));
+            }
+        });
+
+        HBox dateInputBox = new HBox(2, dateField, calendarPicker);
+        dateInputBox.setAlignment(javafx.geometry.Pos.CENTER_LEFT);
+
+        HBox row = new HBox(10, new Label("捐款日期"), dateInputBox);
+        row.setAlignment(javafx.geometry.Pos.CENTER_LEFT);
+
+        VBox content = new VBox(14, promptLabel, row);
+        content.setPadding(new Insets(18, 24, 12, 24));
+        content.setAlignment(javafx.geometry.Pos.CENTER_LEFT);
+        dialog.getDialogPane().setContent(content);
+
+        Node cancelNode = dialog.getDialogPane().lookupButton(ButtonType.CANCEL);
+        if (cancelNode != null) {
+            cancelNode.setVisible(false);
+            cancelNode.setManaged(false);
+        }
+
+        Node confirmNode = dialog.getDialogPane().lookupButton(confirmButton);
+        Runnable updateConfirmDisabled = () ->
+                confirmNode.setDisable(parseDate(dateField.getText()) == null);
+        dateField.textProperty().addListener((obs, oldVal, newVal) -> updateConfirmDisabled.run());
+        updateConfirmDisabled.run();
+
+        dialog.setResultConverter(button -> button == confirmButton ? parseDate(dateField.getText()) : null);
+        Platform.runLater(dateField::requestFocus);
+        return dialog.showAndWait().orElse(null);
     }
 
     private DonationSupplementInput showDonationSupplementDialog(Donation donation) {
@@ -1034,6 +1117,16 @@ public class LightController {
         if (!validateDonationForm()) {
             return;
         }
+
+        LocalDate confirmedDate = showDonationDateDialog(
+                "新增作業",
+                "請確認新增捐款日期",
+                donateDateField.getValue()
+        );
+        if (confirmedDate == null) {
+            return;
+        }
+        donateDateField.setValue(confirmedDate);
 
         Donation donation = new Donation(
                 null,
@@ -1677,14 +1770,33 @@ public class LightController {
     }
 
     private void selectDonationCategory(String categoryId) {
-        if (categoryId == null) {
+        if (categoryId == null || categoryId.isBlank()) {
             donateTypeField.getSelectionModel().clearSelection();
+            donateTypeField.setValue(null);
             return;
         }
-        donateTypeField.getItems().stream()
-                .filter(category -> String.valueOf(category.getId()).equals(categoryId))
-                .findFirst()
-                .ifPresent(category -> donateTypeField.getSelectionModel().select(category));
+        String key = categoryId.trim();
+        Optional<DictionaryItem> matched = donateTypeField.getItems().stream()
+                .filter(category -> String.valueOf(category.getId()).equals(key)
+                        || (category.getCode() != null && category.getCode().trim().equals(key)))
+                .findFirst();
+        if (matched.isPresent()) {
+            donateTypeField.getSelectionModel().select(matched.get());
+            return;
+        }
+        try {
+            Optional<DictionaryItem> fallback = dictionaryRepository.findRootsByType("DONATION").stream()
+                    .filter(category -> String.valueOf(category.getId()).equals(key)
+                            || (category.getCode() != null && category.getCode().trim().equals(key)))
+                    .findFirst();
+            if (fallback.isPresent()) {
+                donateTypeField.setValue(fallback.get());
+                return;
+            }
+        } catch (SQLException ignored) {
+        }
+        donateTypeField.getSelectionModel().clearSelection();
+        donateTypeField.setValue(null);
     }
 
     private LocalDate parseDonationDate(String value) {

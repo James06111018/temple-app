@@ -11,4 +11,12 @@ public interface CustomCharRepository {
     void seedDefaults() throws SQLException;
 
     List<CustomChar> findEnabled() throws SQLException;
+
+    List<CustomChar> findAll() throws SQLException;
+
+    CustomChar saveOrUpdate(String code, String charValue, String note, boolean enabled) throws SQLException;
+
+    void upsertFromCloud(List<CustomChar> remoteChars) throws SQLException;
+
+    String nextAvailableCode() throws SQLException;
 }
