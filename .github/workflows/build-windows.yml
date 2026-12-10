@@ -92,19 +92,10 @@ jobs:
           Rename-Item $exe.FullName "TempleApp-Windows-$env:VERSION.exe"
 
       - name: Create GitHub Release
-        shell: powershell
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ env.VERSION }}
+          name: TempleApp v${{ env.VERSION }}
+          files: dist/*.exe
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          $tag = "v$($env:VERSION)"
-          $files = Get-ChildItem dist\*.exe | ForEach-Object { $_.FullName }
-          $previousPref = $ErrorActionPreference
-          $ErrorActionPreference = 'SilentlyContinue'
-          gh release view $tag *>$null
-          $exists = ($LASTEXITCODE -eq 0)
-          $ErrorActionPreference = $previousPref
-          if ($exists) {
-            gh release upload $tag $files --clobber
-          } else {
-            gh release create $tag $files --title "TempleApp $tag" --notes ""
-          }
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

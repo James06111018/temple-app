@@ -86,12 +86,10 @@ jobs:
           mv dist/*.dmg dist/TempleApp-macOS-x64-${{ env.VERSION }}.dmg
 
       - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ env.VERSION }}
+          name: TempleApp v${{ env.VERSION }}
+          files: dist/*.dmg
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          TAG="v${{ env.VERSION }}"
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" dist/*.dmg --clobber
-          else
-            gh release create "$TAG" dist/*.dmg --title "TempleApp $TAG" --notes ""
-          fi
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
