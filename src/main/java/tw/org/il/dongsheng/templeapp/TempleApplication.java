@@ -7,6 +7,9 @@ import javafx.animation.Timeline;
 import javafx.fxml.FXMLLoader;
 import javafx.scene.Parent;
 import javafx.scene.Scene;
+import javafx.scene.control.Alert;
+import javafx.scene.control.ButtonBar;
+import javafx.scene.control.ButtonType;
 import javafx.scene.control.Label;
 import javafx.scene.control.ProgressBar;
 import javafx.scene.layout.VBox;
@@ -31,6 +34,7 @@ import java.io.IOException;
 import java.sql.SQLException;
 import java.util.Properties;
 import java.util.HashSet;
+import java.util.Optional;
 import java.util.ResourceBundle;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
@@ -433,11 +437,26 @@ public class TempleApplication extends Application {
         String versions = "目前版本：" + AppConfig.getVersion() + System.lineSeparator()
                 + "最新版本：" + update.version() + System.lineSeparator() + System.lineSeparator();
         if (!AppUpdateService.requiresMandatoryUpdate(AppConfig.getVersion(), update.version())) {
-            pendingCloseUpdate.set(new PendingCloseUpdate(updateService, update));
-            AlertDialog.showInfo(
-                    "已安排更新",
-                    versions + "你可以繼續使用程式；關閉程式時會先同步資料，再下載並安裝更新。"
+            ButtonType updateNowButton = new ButtonType("立即更新", ButtonBar.ButtonData.YES);
+            ButtonType updateOnCloseButton = new ButtonType("關閉時更新", ButtonBar.ButtonData.CANCEL_CLOSE);
+            Alert alert = new Alert(
+                    Alert.AlertType.INFORMATION,
+                    versions + "你可以選擇「立即更新」，或先繼續使用程式，待關閉程式時自動同步並安裝更新。",
+                    updateNowButton,
+                    updateOnCloseButton
             );
+            alert.setTitle("發現新版本");
+            alert.setHeaderText(null);
+            if (owner != null) {
+                alert.initOwner(owner);
+            }
+            Optional<ButtonType> choice = alert.showAndWait();
+            if (choice.isPresent() && choice.get() == updateNowButton) {
+                pendingCloseUpdate.set(null);
+                startUpdateInstallation(owner, updateService, update);
+            } else {
+                pendingCloseUpdate.set(new PendingCloseUpdate(updateService, update));
+            }
             return;
         }
 
